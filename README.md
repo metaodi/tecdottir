@@ -31,7 +31,7 @@ The app requires Node.js 22 or newer. Install the dependencies with:
 npm install
 ```
 
-The API is defined in `api/swagger/swagger.yaml` (Swagger 2.0).
+The API is defined in `api/swagger/swagger.yaml` (OpenAPI 3.0).
 This file is the single source of the API: the routes and the validation of the request parameters (see `api/helpers/swagger.js`) are generated from it, and it is served on `/swagger` and as Swagger UI on `/docs`.
 To add or change an endpoint, edit the definition (e.g. with the [Swagger Editor](https://editor.swagger.io/)), set `x-swagger-router-controller` and `operationId` to the controller module in `api/controllers` and its function.
 

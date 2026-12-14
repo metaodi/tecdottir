@@ -1,6 +1,6 @@
 'use strict';
 
-// Routing and request validation based on the Swagger 2.0 definition in
+// Routing and request validation based on the OpenAPI 3.0 definition in
 // api/swagger/swagger.yaml (replaces swagger-node / swagger-express-mw).
 //
 // For every operation in the definition an express route is registered that
@@ -12,7 +12,8 @@
 //   * calls the function `operationId` of the module
 //     `api/controllers/<x-swagger-router-controller>`.
 //
-// The error responses have the same format as the ones of swagger-node.
+// The error responses have the same format as the ones of swagger-node, which
+// was used before (the API was defined in Swagger 2.0 then).
 
 const fs = require('fs');
 const path = require('path');
@@ -24,7 +25,8 @@ const DEFINITION_FILE = path.join(__dirname, '..', 'swagger', 'swagger.yaml');
 const CONTROLLERS_DIR = path.join(__dirname, '..', 'controllers');
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch'];
 
-// properties of a parameter object that form its JSON schema, in this order
+// properties of the JSON schema of a parameter, in this order (the order
+// determines the order of the validation errors)
 const SCHEMA_PROPERTIES = [
     'allowEmptyValue', 'default', 'description', 'enum', 'exclusiveMaximum',
     'exclusiveMinimum', 'format', 'items', 'maxItems', 'maxLength', 'maximum',
@@ -164,11 +166,17 @@ function validateSchema(schema, value) {
     return errors;
 }
 
+// schema of a parameter, the description of the parameter is added to it
+// (it is included in the validation errors)
 function parameterSchema(paramDef) {
+    var source = Object.assign({
+        allowEmptyValue: paramDef.allowEmptyValue,
+        description: paramDef.description
+    }, paramDef.schema);
     var schema = {};
     SCHEMA_PROPERTIES.forEach(function (name) {
-        if (typeof paramDef[name] !== 'undefined') {
-            schema[name] = paramDef[name];
+        if (typeof source[name] !== 'undefined') {
+            schema[name] = source[name];
         }
     });
     return schema;

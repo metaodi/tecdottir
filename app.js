@@ -20,18 +20,21 @@ var options = {
     docExpansion: "full",
     tryItOutEnabled: true,
     syntaxHighlight: false,
-    url: "https://" + swaggerDocument.host + "/swagger"
+    url: swaggerDocument.servers[0].url + "/swagger"
 };
 var customCss = '#header { display: none }';
 var port = process.env.PORT || 10010;
 app.use('/docs', SwaggerUi.serve, function (req, res) {
+    var doc = swaggerDocument;
+    var docOptions = options;
     // override config for localhost
     if (req.get('Host').includes('localhost')) {
-        swaggerDocument.host = `localhost:${port}`;
-        swaggerDocument.schemes = ['http'];
-        options.url = `http://localhost:${port}/swagger`;
+        doc = Object.assign({}, swaggerDocument, {
+            servers: [{ url: `http://localhost:${port}`, description: 'Local server' }]
+        });
+        docOptions = Object.assign({}, options, { url: `http://localhost:${port}/swagger` });
     }
-    var handler = SwaggerUi.setup(swaggerDocument, false, options, customCss);
+    var handler = SwaggerUi.setup(doc, false, docOptions, customCss);
     handler(req, res);
 });
 

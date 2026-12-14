@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Replace the PostgreSQL database with the parquet files of Open Data Zurich, queried with DuckDB
 - The app downloads the data every 10 minutes itself, the GitHub Action to update the database is no longer needed
 - Replace the unmaintained swagger-node middleware (`swagger-express-mw`) with plain express routes and a small request validation based on `api/swagger/swagger.yaml` (same responses, incl. the validation errors)
+- Convert the API definition from Swagger 2.0 to OpenAPI 3.0, `/swagger` now returns the OpenAPI 3.0 definition (#57)
+- Fix typos in the API definition (`whether`, `precipitation`)
 - Node.js 22 or newer is required, the app is tested on Node.js 22 and 24
 - Run the tests with mocha directly (`npm test`), the global `swagger` CLI is no longer needed
 
