@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+
+## [3.0.0] - 2026-12-14
 ### Changed
 - Move hosting from heroku to fly.io
 - Replace the PostgreSQL database with the parquet files of Open Data Zurich, queried with DuckDB
