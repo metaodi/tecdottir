@@ -194,6 +194,75 @@ describe('controllers', function() {
                   });
             });
 
+            [
+                ['limit above maximum', { limit: 1001 }, 'limit', 'MAXIMUM'],
+                ['negative limit', { limit: -1 }, 'limit', 'MINIMUM'],
+                ['non-integer limit', { limit: 1.5 }, 'limit', 'INVALID_TYPE'],
+                ['non-numeric limit', { limit: 'abc' }, 'limit', 'INVALID_TYPE'],
+                ['negative offset', { offset: -1 }, 'offset', 'MINIMUM'],
+                ['invalid sort', { sort: 'timestamp_cet; DROP TABLE' }, 'sort', 'PATTERN'],
+                ['invalid startDate', { startDate: '2017-13-01' }, 'startDate', 'INVALID_FORMAT'],
+                ['invalid endDate', { endDate: 'yesterday' }, 'endDate', 'INVALID_FORMAT'],
+                ['date-time as startDate', { startDate: '2017-03-01T00:00:00Z' }, 'startDate', 'INVALID_FORMAT']
+            ].forEach(function([title, query, name, code]) {
+                it(`should reject ${title}`, function(done) {
+                    var spy = Sinon.spy(data, 'query');
+
+                    request(server)
+                      .get('/measurements/mythenquai')
+                      .query(query)
+                      .set('Accept', 'application/json')
+                      .expect('Content-Type', /json/)
+                      .expect(400)
+                      .end(function(err, res) {
+                        should.not.exist(err);
+
+                        res.body.message.should.equal('Validation errors');
+                        res.body.errors.length.should.equal(1);
+                        res.body.errors[0].code.should.equal('INVALID_REQUEST_PARAMETER');
+                        res.body.errors[0].name.should.equal(name);
+                        res.body.errors[0].errors[0].code.should.equal(code);
+                        spy.called.should.be.false();
+
+                        done();
+                      });
+                });
+            });
+
+            it('should report all invalid parameters', function(done) {
+                request(server)
+                  .get('/measurements/zuerichhorn')
+                  .query({ limit: 5000, offset: -2 })
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.errors.map((e) => e.name).should.eql(['station', 'limit', 'offset']);
+                    res.body.errors[0].in.should.equal('path');
+                    res.body.errors[0].errors[0].code.should.equal('ENUM_MISMATCH');
+
+                    done();
+                  });
+            });
+
+            it('should use the given sort order instead of the default', function(done) {
+                var spy = Sinon.spy(data, 'query');
+
+                request(server)
+                  .get('/measurements/mythenquai?sort=timestamp_cet%20desc')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    var [query, params] = spy.getCall(0).args;
+                    query.should.match(/ORDER BY timestamp_cet desc LIMIT \$1 OFFSET \$2$/);
+                    params.should.eql([500, 0]);
+                    res.body.result[0].timestamp.should.equal('2017-03-30T22:20:00.000Z');
+
+                    done();
+                  });
+            });
+
             it('should accept a startDate and endDate parameter', function(done) {
                 request(server)
                   .get('/measurements/mythenquai')

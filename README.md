@@ -25,26 +25,17 @@ Projects based on this API are shown.
 
 ## Development
 
-We use `swagger` to document the API.
-Please install the CLI tool to edit the swagger file:
+The app requires Node.js 22 or newer. Install the dependencies with:
 
 ```bash
-npm install -g swagger
+npm install
 ```
 
-(you might need root privileges to do so)
+The API is defined in `api/swagger/swagger.yaml` (OpenAPI 3.0).
+This file is the single source of the API: the routes and the validation of the request parameters (see `api/helpers/swagger.js`) are generated from it, and it is served on `/swagger` and as Swagger UI on `/docs`.
+To add or change an endpoint, edit the definition (e.g. with the [Swagger Editor](https://editor.swagger.io/)), set `x-swagger-router-controller` and `operationId` to the controller module in `api/controllers` and its function.
 
-After installing the CLI tool, you can start editing:
-
-```bash
-swagger project edit
-```
-
-To start the server use:
-
-```bash
-swagger project start
-```
+See below how to run the app locally.
 
 ## Tests
 
