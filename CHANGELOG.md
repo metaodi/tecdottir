@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+
+## [3.0.0] - 2026-12-14
 ### Added
 - New GitHub Action (`check_data.yml`) that checks daily if the API returns current data. If the latest data of a station is older than 12 hours, an issue is opened (or a comment is added to the existing issue), the issue is closed automatically as soon as the data is current again (#60, #65)
 - Add the visualization of the lake water level by Dimitrios Koulialias to the list of projects in the README
@@ -145,7 +147,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `Fixed` for any bug fixes.
 - `Security` to invite users to upgrade in case of vulnerabilities.
 
-[Unreleased]: https://github.com/metaodi/tecdottir/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/metaodi/tecdottir/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/metaodi/tecdottir/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/metaodi/tecdottir/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/metaodi/tecdottir/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/metaodi/tecdottir/compare/v1.4.0...v1.4.1
