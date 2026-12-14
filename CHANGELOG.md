@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+### Added
+- New GitHub Action (`check_data.yml`) that checks daily if the API returns current data. If the latest data of a station is older than 12 hours, an issue is opened (or a comment is added to the existing issue), the issue is closed automatically as soon as the data is current again (#60, #65)
+- Add the visualization of the lake water level by Dimitrios Koulialias to the list of projects in the README
+
 ### Changed
 - Move hosting from heroku to fly.io
 - Replace the PostgreSQL database with the parquet files of Open Data Zurich, queried with DuckDB
@@ -13,6 +17,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fix typos in the API definition (`whether`, `precipitation`)
 - Node.js 22 or newer is required, the app is tested on Node.js 22 and 24
 - Run the tests with mocha directly (`npm test`), the global `swagger` CLI is no longer needed
+- Update npm dependencies: `ajv`, `body-parser`, `express`, `form-data`, `formidable`, `js-yaml`, `lodash`, `moment`, `path-to-regexp`, `proxy-addr` and `qs` (#54, #55, #56, #59, #62, #63, #67, #70, #71, #76, #77, #79, #80, #81)
+- Update the GitHub Actions used in the workflows to newer versions
+- Update the copyright year in `LICENSE.md` and the API definition to 2026
 
 ### Fixed
 - The API definition declares `precipitation`, `global_radiation` and `humidity` as `number` instead of `integer`, as the API returns decimal values (#53)
