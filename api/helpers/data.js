@@ -197,6 +197,7 @@ module.exports = {
     SOURCES,
     VALUE_COLUMNS,
     source,
+    sqlString,
     stationFile,
     query,
     normalize,

@@ -7,6 +7,7 @@
 //
 //   * validates the path and query parameters (type, format, enum, pattern,
 //     minimum, maximum) and responds with HTTP 400 if they are invalid,
+//     parameters can be local references, e.g. `$ref: "#/components/parameters/limit"`,
 //   * sets `req.swagger.params.<name>.value` (with type coercion and default
 //     value) and `req.swagger.params.<name>.raw` (the value of the request),
 //   * calls the function `operationId` of the module
@@ -252,6 +253,23 @@ function sendJson(res, statusCode, body) {
     res.end(body);
 }
 
+// resolve a local reference like `#/components/parameters/limit`
+function resolveRef(definition, object) {
+    if (!object || !object.$ref) {
+        return object;
+    }
+    if (!object.$ref.startsWith('#/')) {
+        throw new Error(`Only local references are supported: ${object.$ref}`);
+    }
+    var resolved = object.$ref.slice(2).split('/').reduce(function (o, key) {
+        return o && o[key.replace(/~1/g, '/').replace(/~0/g, '~')];
+    }, definition);
+    if (!resolved) {
+        throw new Error(`Reference not found: ${object.$ref}`);
+    }
+    return resolved;
+}
+
 // convert a swagger path (`/measurements/{station}`) to an express path (`/measurements/:station`)
 function expressPath(swaggerPath) {
     return swaggerPath.replace(/\{([^}]+)\}/g, ':$1');
@@ -268,7 +286,9 @@ function router(definition) {
             return;
         }
         var controllers = {};
+        var parameters = {};
         operations.forEach(function (method) {
+            parameters[method] = (pathItem[method].parameters || []).map((p) => resolveRef(definition, p));
             var name = pathItem[method]['x-swagger-router-controller'] || pathItem['x-swagger-router-controller'];
             controllers[method] = require(path.join(CONTROLLERS_DIR, name));
         });
@@ -285,7 +305,7 @@ function router(definition) {
         }, cors(), function (req, res, next) {
             var method = req.method.toLowerCase();
             var operation = pathItem[method];
-            var result = parseParameters(req, operation.parameters || [], ['paths', swaggerPath, method, 'parameters']);
+            var result = parseParameters(req, parameters[method], ['paths', swaggerPath, method, 'parameters']);
             if (result.errors.length > 0) {
                 return sendJson(res, 400, JSON.stringify({ message: 'Validation errors', errors: result.errors }));
             }

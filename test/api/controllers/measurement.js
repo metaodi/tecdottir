@@ -172,16 +172,6 @@ describe('controllers', function() {
                   });
             });
 
-            it('should not work without a station name', function(done) {
-                request(server)
-                  .get('/measurements')
-                  .set('Accept', 'application/json')
-                  .expect(404)
-                  .end(function(err, res) {
-                    should.not.exist(err);
-                    done();
-                  });
-            });
 
             it('should reject an unknown station', function(done) {
                 request(server)
@@ -373,21 +363,164 @@ describe('controllers', function() {
             });
         });
 
+        describe('GET /measurements (all stations)', function() {
+
+            it('should return the measurements of all stations', function(done) {
+                request(server)
+                  .get('/measurements')
+                  .set('Accept', 'application/json')
+                  .expect('Content-Type', /json/)
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.row_count.should.equal(6);
+                    res.body.total_count.should.equal(6);
+                    // default sort order: timestamp_cet asc
+                    res.body.result.map((r) => r.station).should.eql([
+                        'mythenquai', 'mythenquai', 'mythenquai',
+                        'tiefenbrunnen', 'tiefenbrunnen', 'tiefenbrunnen'
+                    ]);
+                    res.body.result[0].timestamp.should.equal('2017-03-30T22:00:00.000Z');
+                    res.body.result[3].timestamp.should.equal('2022-03-30T22:00:00.000Z');
+
+                    var values = res.body.result[0].values;
+                    Object.keys(values).length.should.equal(14);
+                    should.not.exist(values.station);
+                    values.air_temperature.unit.should.equal('°C');
+                    values.wind_force_avg_10min.value.should.equal(1);
+
+                    done();
+                  });
+            });
+
+            it('should sort by station as well to get a stable order', function(done) {
+                var spy = Sinon.spy(data, 'query');
+
+                request(server)
+                  .get('/measurements')
+                  .query({ sort: 'timestamp_cet desc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    var [query, params] = spy.getCall(0).args;
+                    query.should.match(/ORDER BY timestamp_cet desc, station asc LIMIT \$1 OFFSET \$2$/);
+                    params.should.eql([500, 0]);
+                    res.body.result[0].station.should.equal('tiefenbrunnen');
+                    res.body.result[0].timestamp.should.equal('2022-03-30T22:20:00.000Z');
+
+                    done();
+                  });
+            });
+
+            it('should accept station as sort column', function(done) {
+                var spy = Sinon.spy(data, 'query');
+
+                request(server)
+                  .get('/measurements')
+                  .query({ sort: 'station desc,timestamp_cet asc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    var [query] = spy.getCall(0).args;
+                    query.should.match(/ORDER BY station desc,timestamp_cet asc LIMIT/);
+                    res.body.result.map((r) => r.station).should.eql([
+                        'tiefenbrunnen', 'tiefenbrunnen', 'tiefenbrunnen',
+                        'mythenquai', 'mythenquai', 'mythenquai'
+                    ]);
+
+                    done();
+                  });
+            });
+
+            it('should filter and paginate over all stations', function(done) {
+                request(server)
+                  .get('/measurements')
+                  .query({ startDate: '2017-03-31', endDate: '2022-04-01', limit: 2, offset: 2 })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.row_count.should.equal(2);
+                    res.body.total_count.should.equal(6);
+                    res.body.result.map((r) => r.station).should.eql(['mythenquai', 'tiefenbrunnen']);
+                    res.body.result.map((r) => r.timestamp).should.eql([
+                        '2017-03-30T22:20:00.000Z', '2022-03-30T22:00:00.000Z'
+                    ]);
+
+                    done();
+                  });
+            });
+
+            it('should validate the parameters', function(done) {
+                var spy = Sinon.spy(data, 'query');
+
+                request(server)
+                  .get('/measurements')
+                  .query({ startDate: 'yesterday', limit: 5000 })
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.message.should.equal('Validation errors');
+                    res.body.errors.map((e) => e.name).should.eql(['startDate', 'limit']);
+                    res.body.errors[0].errors[0].code.should.equal('INVALID_FORMAT');
+                    res.body.errors[1].errors[0].code.should.equal('MAXIMUM');
+                    spy.called.should.be.false();
+
+                    done();
+                  });
+            });
+
+            it('should not accept station as sort column for a single station', function(done) {
+                request(server)
+                  .get('/measurements/mythenquai')
+                  .query({ sort: 'station asc' })
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.errors[0].name.should.equal('sort');
+                    res.body.errors[0].errors[0].code.should.equal('PATTERN');
+
+                    done();
+                  });
+            });
+        });
+
         describe('buildQuery', function() {
             it('should read from the parquet file of the station', function() {
                 var q = measurement.buildQuery('mythenquai', '2022-06-22', '2022-06-23', 'air_temperature desc', 10, 0);
                 var file = data.stationFile('mythenquai');
+                var table = `(SELECT 'mythenquai' AS station, * FROM read_parquet('${file}'))`;
                 q.query.should.equal(
-                    `SELECT * FROM read_parquet('${file}') WHERE 1 = 1` +
+                    `SELECT * FROM ${table} WHERE 1 = 1` +
                     ' AND timestamp_cet >= $1::TIMESTAMPTZ AND timestamp_cet < $2::TIMESTAMPTZ' +
                     ' ORDER BY air_temperature desc LIMIT $3 OFFSET $4'
                 );
                 q.queryParams.should.eql(['2022-06-21T22:00:00.000Z', '2022-06-22T22:00:00.000Z', 10, 0]);
                 q.countQuery.should.equal(
-                    `SELECT COUNT(1) AS total_count FROM read_parquet('${file}') WHERE 1 = 1` +
+                    `SELECT COUNT(1) AS total_count FROM ${table} WHERE 1 = 1` +
                     ' AND timestamp_cet >= $1::TIMESTAMPTZ AND timestamp_cet < $2::TIMESTAMPTZ'
                 );
                 q.countParams.should.eql(['2022-06-21T22:00:00.000Z', '2022-06-22T22:00:00.000Z']);
+            });
+
+            it('should read from the parquet files of all stations without a station', function() {
+                var q = measurement.buildQuery(null, null, null, 'air_temperature desc', 10, 0);
+                var table = '(' + Object.keys(data.SOURCES).map((s) =>
+                    `SELECT '${s}' AS station, * FROM read_parquet('${data.stationFile(s)}')`
+                ).join(' UNION ALL ') + ')';
+                q.query.should.equal(
+                    `SELECT * FROM ${table} WHERE 1 = 1 ORDER BY air_temperature desc, station asc LIMIT $1 OFFSET $2`
+                );
+                q.queryParams.should.eql([10, 0]);
+                q.countQuery.should.equal(`SELECT COUNT(1) AS total_count FROM ${table} WHERE 1 = 1`);
+                q.countParams.should.eql([]);
             });
 
             it('should reject unknown stations', function() {
