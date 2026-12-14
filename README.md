@@ -13,6 +13,8 @@ The data is available as [CSV from Open Data Zurich](https://data.stadt-zuerich.
 
 tecdottir is an API based on this data.
 
+Additionally the API provides the hourly [air quality measurements of the City of Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte) (since 1983) of the stations Stampfenbachstrasse, Schimmelstrasse, Rosengartenstrasse and Heubeeribüel on `/airquality`.
+
 ## Showcases
 
 Projects based on this API are shown.
@@ -47,12 +49,18 @@ npm test
 
 ## Data
 
-The API reads the [parquet files from Open Data Zurich](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen) with [DuckDB](https://duckdb.org/), there is no database.
+The API reads the parquet files from Open Data Zurich ([weather](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen), [air quality](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte)) with [DuckDB](https://duckdb.org/), there is no database.
 
 On startup and then every 10 minutes the app downloads both files (see `api/helpers/data.js`) and rewrites them to `data/<station>.parquet`:
 
 * numeric columns are cast to numbers (missing values are empty strings in the source files)
 * rows are sorted by timestamp and split into row groups of 50'000 rows, so DuckDB can skip most of the file when filtering by date
+
+The air quality data is updated hourly (about 30 minutes after the full hour), therefore the app downloads it on startup and then every hour and rewrites it to `data/airquality.parquet`:
+
+* the upstream file has one row per station, pollutant and hour, it is pivoted to one row per station and hour with a value column (e.g. `no2`) and a status column (e.g. `no2_status`) per pollutant
+* the status `bereinigt` is mapped to `validated`, `provisorisch` to `provisional`
+* the timestamp is the start of the hourly interval
 
 The following environment variables can be used to configure the app:
 
@@ -60,7 +68,8 @@ The following environment variables can be used to configure the app:
 |---|---|---|
 | `PORT` | `10010` | Port of the HTTP server |
 | `DATA_DIR` | `./data` | Directory of the local parquet files |
-| `REFRESH_INTERVAL_MINUTES` | `10` | Interval to download the data (`0` = only on startup) |
+| `REFRESH_INTERVAL_MINUTES` | `10` | Interval to download the weather data (`0` = only on startup) |
+| `AIRQUALITY_REFRESH_INTERVAL_MINUTES` | `60` | Interval to download the air quality data (`0` = only on startup) |
 | `DUCKDB_MEMORY_LIMIT` | `256MB` | Memory limit of DuckDB |
 | `DUCKDB_THREADS` | `2` | Number of threads used by DuckDB |
 

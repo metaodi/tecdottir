@@ -11,6 +11,7 @@ process.env.DATA_DIR = dataDir;
 
 var data = require('../../../api/helpers/data');
 var measurement = require('../../../api/controllers/measurement');
+var airquality = require('../../../api/controllers/airquality');
 var server = require('../../../app');
 
 var fixtures = {
@@ -28,11 +29,36 @@ async function createFixture(station, jsonFile) {
     fs.rmSync(raw);
 }
 
+// raw air quality file in long format, like the upstream file
+// (Datum is the start of the hourly interval in UTC+1)
+async function createAirqualityRaw(file) {
+    await data.query(`COPY (
+        SELECT CAST(Datum AS TIMESTAMPTZ) AS Datum, Standort, Parameter, 'h1' AS Intervall, Einheit, Wert, Status
+        FROM (VALUES
+            ('2026-01-01T01:00:00+01:00', 'Zch_Stampfenbachstrasse', 'NO2', 'µg/m3', 22.0, 'provisorisch'),
+            ('2026-01-01T00:00:00+01:00', 'Zch_Stampfenbachstrasse', 'NO2', 'µg/m3', 20.5, 'provisorisch'),
+            ('2026-01-01T00:00:00+01:00', 'Zch_Stampfenbachstrasse', 'PM2.5', 'µg/m3', 5.1, 'provisorisch'),
+            ('2026-01-01T00:00:00+01:00', 'Zch_Stampfenbachstrasse', 'O3', 'µg/m3', NULL, 'provisorisch'),
+            ('2026-01-01T00:00:00+01:00', 'Zch_Schimmelstrasse', 'NO2', 'µg/m3', 40.0, 'provisorisch'),
+            ('2026-01-01T00:00:00+01:00', 'Zch_Schimmelstrasse', 'NOx', 'ppb', 30.2, 'provisorisch'),
+            ('2026-01-01T00:00:00+01:00', 'Zch_Rosengartenbrücke', 'NO2', 'µg/m3', 99.9, 'provisorisch'),
+            ('2025-12-31T23:00:00+01:00', 'Zch_Stampfenbachstrasse', 'NO2', 'µg/m3', 18.0, 'bereinigt'),
+            ('2025-12-31T23:00:00+01:00', 'Zch_Stampfenbachstrasse', 'CO', 'mg/m3', 0.4, 'bereinigt'),
+            ('2025-07-01T12:00:00+01:00', 'Zch_Heubeeribüel', 'O3', 'µg/m3', 130.5, 'bereinigt'),
+            ('2025-07-01T12:00:00+01:00', 'Zch_Heubeeribüel', 'PM10', 'µg/m3', -0.2, 'bereinigt')
+        ) t(Datum, Standort, Parameter, Einheit, Wert, Status)
+    ) TO '${file}' (FORMAT parquet)`);
+}
+
 describe('controllers', function() {
     before(async function() {
         for (var station of Object.keys(fixtures)) {
             await createFixture(station, fixtures[station]);
         }
+        var raw = path.join(dataDir, 'airquality.raw.parquet');
+        await createAirqualityRaw(raw);
+        await data.normalizeAirquality(raw, data.airqualityFile());
+        fs.rmSync(raw);
     });
 
     after(function() {
@@ -585,6 +611,242 @@ describe('controllers', function() {
         });
     });
 
+    describe('airquality', function() {
+        afterEach(function () {
+            Sinon.restore();
+        });
+
+        describe('GET /airquality/{station}', function() {
+
+            it('should return a valid JSON response', function(done) {
+                request(server)
+                  .get('/airquality/stampfenbachstrasse')
+                  .set('Accept', 'application/json')
+                  .expect('Content-Type', /json/)
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.row_count.should.equal(3);
+                    res.body.total_count.should.equal(3);
+
+                    // default sort order: timestamp_cet desc
+                    res.body.result.map((r) => r.timestamp).should.eql([
+                        '2026-01-01T00:00:00.000Z', '2025-12-31T23:00:00.000Z', '2025-12-31T22:00:00.000Z'
+                    ]);
+
+                    var result = res.body.result[1];
+                    result.station.should.equal('stampfenbachstrasse');
+                    Object.keys(result.values).should.eql(['timestamp_cet', 'co', 'no', 'no2', 'nox', 'o3', 'pm10', 'pm25', 'so2']);
+                    result.values.timestamp_cet.should.eql({ value: '2026-01-01T00:00:00+01:00', unit: '', status: 'ok' });
+                    result.values.no2.should.eql({ value: 20.5, unit: 'µg/m³', status: 'provisional' });
+                    result.values.pm25.should.eql({ value: 5.1, unit: 'µg/m³', status: 'provisional' });
+                    // measured, but no valid value
+                    result.values.o3.should.eql({ value: null, unit: 'µg/m³', status: 'provisional' });
+                    // not measured
+                    result.values.co.should.eql({ value: null, unit: 'mg/m³', status: null });
+                    result.values.nox.unit.should.equal('ppb');
+
+                    var oldest = res.body.result[2];
+                    oldest.values.no2.should.eql({ value: 18, unit: 'µg/m³', status: 'validated' });
+                    oldest.values.co.should.eql({ value: 0.4, unit: 'mg/m³', status: 'validated' });
+
+                    done();
+                  });
+            });
+
+            it('should return the timestamp_cet in the Europe/Zurich timezone', function(done) {
+                request(server)
+                  .get('/airquality/heubeeribueel')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.row_count.should.equal(1);
+                    var result = res.body.result[0];
+                    result.timestamp.should.equal('2025-07-01T11:00:00.000Z');
+                    result.values.timestamp_cet.value.should.equal('2025-07-01T13:00:00+02:00');
+                    result.values.o3.value.should.equal(130.5);
+                    result.values.pm10.value.should.equal(-0.2);
+
+                    done();
+                  });
+            });
+
+            it('should filter by date in the Europe/Zurich timezone', function(done) {
+                request(server)
+                  .get('/airquality/stampfenbachstrasse')
+                  .query({ startDate: '2026-01-01', sort: 'timestamp_cet asc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.total_count.should.equal(2);
+                    res.body.result.map((r) => r.values.timestamp_cet.value).should.eql([
+                        '2026-01-01T00:00:00+01:00', '2026-01-01T01:00:00+01:00'
+                    ]);
+
+                    done();
+                  });
+            });
+
+            it('should sort by a pollutant', function(done) {
+                request(server)
+                  .get('/airquality/stampfenbachstrasse')
+                  .query({ sort: 'no2 desc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.result.map((r) => r.values.no2.value).should.eql([22, 20.5, 18]);
+
+                    done();
+                  });
+            });
+
+            it('should validate the parameters', function(done) {
+                var spy = Sinon.spy(data, 'query');
+
+                request(server)
+                  .get('/airquality/stampfenbachstrasse')
+                  .query({ sort: 'air_temperature desc', limit: 5000 })
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.message.should.equal('Validation errors');
+                    res.body.errors.map((e) => e.name).should.eql(['sort', 'limit']);
+                    res.body.errors[0].errors[0].code.should.equal('PATTERN');
+                    spy.called.should.be.false();
+
+                    done();
+                  });
+            });
+
+            it('should reject an unknown station', function(done) {
+                request(server)
+                  .get('/airquality/mythenquai')
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.errors[0].name.should.equal('station');
+                    res.body.errors[0].errors[0].code.should.equal('ENUM_MISMATCH');
+
+                    done();
+                  });
+            });
+
+            it('should return ok = false for db error', function(done) {
+                Sinon.stub(data, 'query').rejects("Error: DB");
+
+                request(server)
+                  .get('/airquality/schimmelstrasse')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(false);
+                    res.body.message.name.should.equal("Error: DB");
+
+                    done();
+                  });
+            });
+        });
+
+        describe('GET /airquality (all stations)', function() {
+
+            it('should return the measurements of all stations', function(done) {
+                var spy = Sinon.spy(data, 'query');
+
+                request(server)
+                  .get('/airquality')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    var [query] = spy.getCall(0).args;
+                    query.should.match(/ORDER BY timestamp_cet desc, station asc LIMIT \$1 OFFSET \$2$/);
+
+                    res.body.ok.should.equal(true);
+                    res.body.total_count.should.equal(5);
+                    // the unknown station (Zch_Rosengartenbrücke) is dropped
+                    res.body.result.map((r) => r.station).should.eql([
+                        'stampfenbachstrasse', 'schimmelstrasse', 'stampfenbachstrasse',
+                        'stampfenbachstrasse', 'heubeeribueel'
+                    ]);
+                    res.body.result[0].timestamp.should.equal('2026-01-01T00:00:00.000Z');
+                    res.body.result[1].timestamp.should.equal('2025-12-31T23:00:00.000Z');
+                    res.body.result[1].values.nox.value.should.equal(30.2);
+
+                    done();
+                  });
+            });
+
+            it('should filter and paginate over all stations', function(done) {
+                request(server)
+                  .get('/airquality')
+                  .query({ startDate: '2026-01-01', endDate: '2026-01-02', sort: 'station asc,timestamp_cet asc', limit: 2, offset: 1 })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.total_count.should.equal(3);
+                    res.body.row_count.should.equal(2);
+                    res.body.result.map((r) => `${r.station} ${r.timestamp}`).should.eql([
+                        'stampfenbachstrasse 2025-12-31T23:00:00.000Z',
+                        'stampfenbachstrasse 2026-01-01T00:00:00.000Z'
+                    ]);
+
+                    done();
+                  });
+            });
+        });
+
+        describe('buildQuery', function() {
+            it('should read the station from the air quality file', function() {
+                var q = airquality.buildQuery('heubeeribueel', null, null, 'o3 desc', 10, 0);
+                var table = `(SELECT * FROM read_parquet('${data.airqualityFile()}') WHERE station = 'heubeeribueel')`;
+                q.query.should.equal(`SELECT * FROM ${table} WHERE 1 = 1 ORDER BY o3 desc LIMIT $1 OFFSET $2`);
+            });
+
+            it('should reject unknown stations', function() {
+                (function() {
+                    airquality.buildQuery("x' OR 1=1", null, null, 'timestamp_cet asc', 10, 0);
+                }).should.throw(/Unknown station/);
+            });
+        });
+
+        describe('normalizeAirquality', function() {
+            it('should pivot the pollutants to columns', async function() {
+                var raw = path.join(dataDir, 'raw-airquality.parquet');
+                var out = path.join(dataDir, 'normalized-airquality.parquet');
+                await createAirqualityRaw(raw);
+
+                var stats = await data.normalizeAirquality(raw, out);
+                stats.rowCount.should.equal(5);
+                stats.latest.toISOString().should.equal('2026-01-01T00:00:00.000Z');
+
+                var rows = await data.query(`SELECT * FROM read_parquet('${out}')`);
+                rows.map((r) => r.station).should.eql([
+                    'heubeeribueel', 'stampfenbachstrasse', 'schimmelstrasse', 'stampfenbachstrasse', 'stampfenbachstrasse'
+                ]);
+                Object.keys(rows[0]).should.eql([
+                    'station', 'timestamp_utc', 'timestamp_cet',
+                    'co', 'co_status', 'no', 'no_status', 'no2', 'no2_status', 'nox', 'nox_status',
+                    'o3', 'o3_status', 'pm10', 'pm10_status', 'pm25', 'pm25_status', 'so2', 'so2_status'
+                ]);
+                rows[2].no2.should.equal(40);
+                rows[2].nox.should.equal(30.2);
+                rows[2].no2_status.should.equal('provisional');
+                should(rows[2].o3).be.null();
+                should(rows[2].o3_status).be.null();
+                rows[1].co_status.should.equal('validated');
+            });
+        });
+    });
+
     describe('stations', function() {
         describe('GET /stations', function() {
 
@@ -599,11 +861,53 @@ describe('controllers', function() {
 
                     res.body.should.not.be.empty;
                     res.body.ok.should.equal(true);
-                    res.body.result.length.should.equal(2);
+                    res.body.result.length.should.equal(6);
 
                     var firstResult = res.body.result[0];
                     firstResult.slug.should.equal('tiefenbrunnen');
                     firstResult.title.should.equal('Tiefenbrunnen');
+                    firstResult.type.should.equal('weather');
+
+                    res.body.result.map((s) => `${s.type}:${s.slug}`).should.eql([
+                        'weather:tiefenbrunnen',
+                        'weather:mythenquai',
+                        'airquality:stampfenbachstrasse',
+                        'airquality:schimmelstrasse',
+                        'airquality:rosengartenstrasse',
+                        'airquality:heubeeribueel'
+                    ]);
+                    res.body.result[5].title.should.equal('Heubeeribüel');
+
+                    done();
+                  });
+            });
+
+            it('should filter by type', function(done) {
+                request(server)
+                  .get('/stations')
+                  .query({ type: 'airquality' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.result.length.should.equal(4);
+                    res.body.result.every((s) => s.type === 'airquality').should.be.true();
+
+                    done();
+                  });
+            });
+
+            it('should reject an unknown type', function(done) {
+                request(server)
+                  .get('/stations')
+                  .query({ type: 'pollen' })
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.errors[0].name.should.equal('type');
+                    res.body.errors[0].errors[0].code.should.equal('ENUM_MISMATCH');
 
                     done();
                   });

@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - New endpoint `GET /measurements` to query the measurements of all stations at once (same parameters as `/measurements/{station}`, `station` can be used as sort column) (#27)
 - The `station` of a measurement is declared as enum in the API definition
 - The request validation supports local references (`$ref`) to parameters, the common parameters are defined in `components/parameters`
+- New endpoints `GET /airquality` and `GET /airquality/{station}` with the hourly air quality measurements of the City of Zurich since 1983 (stations Stampfenbachstrasse, Schimmelstrasse, Rosengartenstrasse and Heubeeribüel, pollutants CO, NO, NO2, NOx, O3, PM10, PM2.5 and SO2). The status of a value is `validated` or `provisional`. The data is downloaded every hour (`AIRQUALITY_REFRESH_INTERVAL_MINUTES`) (#7)
+- `GET /stations` returns the air quality stations as well, every station has a new field `type` (`weather` or `airquality`), the new parameter `type` filters the stations by type
+
+### Changed
+- The query logic of the measurement endpoints is moved to `api/helpers/measurements.js`, so that it can be shared with the air quality endpoints
+- DuckDB writes temporary files (when a query exceeds `DUCKDB_MEMORY_LIMIT`) to `DATA_DIR/.duckdb_tmp` instead of `.tmp` in the working directory, which is not writable in the docker image
 
 ## [3.0.0] - 2026-12-14
 ### Changed
