@@ -33,7 +33,7 @@ var keyMapping = {
     },
     'wind_force_avg_10min': {
         unit: 'bft',
-        parseFn: parseNumber(parseFloat)
+        parseFn: parseNumber(parseInt)
     },
     'wind_direction': {
         unit: '°',

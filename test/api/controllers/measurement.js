@@ -77,7 +77,7 @@ describe('controllers', function() {
                     firstResult.values.wind_gust_max_10min.unit.should.equal('m/s');
                     firstResult.values.wind_speed_avg_10min.value.should.equal(0.9);
                     firstResult.values.wind_speed_avg_10min.unit.should.equal('m/s');
-                    firstResult.values.wind_force_avg_10min.value.should.equal(0.9);
+                    firstResult.values.wind_force_avg_10min.value.should.equal(1);
                     firstResult.values.wind_force_avg_10min.unit.should.equal('bft');
                     firstResult.values.wind_direction.value.should.equal(175);
                     firstResult.values.wind_direction.unit.should.equal('°');
@@ -423,6 +423,32 @@ describe('controllers', function() {
             should(rows[1].water_temperature).be.null();
             rows[1].water_level.should.equal(405.9);
             rows[1].wind_direction.should.equal(10);
+        });
+
+        it('should recalculate the wind force in Beaufort from the wind speed', async function() {
+            var raw = path.join(dataDir, 'raw-wind.parquet');
+            var out = path.join(dataDir, 'normalized-wind.parquet');
+            // upstream wind_force_avg_10min contains the speed in m/s (#45), it must be ignored
+            var speeds = [0, 0.2, 0.3, 1.5, 1.6, 3.3, 3.4, 5.4, 5.5, 7.9, 8.0, 10.7, 10.8, 13.8, 13.9, 17.1, 17.2, 20.7, 20.8, 24.4, 24.5, 28.4, 28.5, 32.6, 32.7, 40.0];
+            var expected = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12];
+            var values = speeds.map((v, i) => `('2020-01-01T00:00:00Z'::TIMESTAMPTZ + INTERVAL ${i} MINUTE, ${v.toFixed(1)}::DOUBLE, '${v}')`);
+            values.push(`('2020-01-02T00:00:00Z'::TIMESTAMPTZ, NULL::DOUBLE, '5.0')`);
+            await data.query(`COPY (
+                SELECT ts AS timestamp_utc, ts AS timestamp_cet, NULL AS air_temperature, NULL AS water_temperature,
+                    NULL AS wind_gust_max_10min, speed AS wind_speed_avg_10min, force AS wind_force_avg_10min,
+                    NULL AS wind_direction, NULL AS windchill, NULL AS barometric_pressure_qfe, NULL AS precipitation,
+                    NULL AS dew_point, NULL AS global_radiation, NULL AS humidity, NULL AS water_level
+                FROM (VALUES ${values.join(', ')}) t(ts, speed, force)
+            ) TO '${raw}' (FORMAT parquet)`);
+            await data.normalize(raw, out);
+
+            var rows = await data.query(`SELECT wind_speed_avg_10min, wind_force_avg_10min FROM read_parquet('${out}')`);
+            rows.length.should.equal(speeds.length + 1);
+            rows.slice(0, speeds.length).map((r) => r.wind_force_avg_10min).should.eql(expected);
+            should(rows[speeds.length].wind_force_avg_10min).be.null();
+
+            var [type] = await data.query(`SELECT typeof(wind_force_avg_10min) AS t FROM read_parquet('${out}') LIMIT 1`);
+            type.t.should.equal('INTEGER');
         });
     });
 

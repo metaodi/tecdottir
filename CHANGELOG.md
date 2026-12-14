@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Node.js 22 or newer is required, the app is tested on Node.js 22 and 24
 - Run the tests with mocha directly (`npm test`), the global `swagger` CLI is no longer needed
 
+### Fixed
+- `wind_force_avg_10min` is now calculated from `wind_speed_avg_10min` (Beaufort scale, integer). The upstream value is ignored, as it mostly contains the wind speed in m/s instead of Beaufort (#45)
+
 ### Removed
 - Python scripts and shell scripts to import the CSV files into the database
 
