@@ -1,6 +1,7 @@
 openapi: "3.0.0"
 info:
-  version: "3.0.0"
+  # replaced with the version of package.json when the definition is loaded (see api/helpers/swagger.js)
+  version: "see package.json"
   title: Tecdottir
   description: This API returns data of the Tecson meteo station placed at Tiefenbrunnen and Mythenquai water police station and the air quality measurements of the city of Zurich.
   license:

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+
+## [3.1.0] - 2026-12-14
 ### Added
 - New endpoint `GET /measurements` to query the measurements of all stations at once (same parameters as `/measurements/{station}`, `station` can be used as sort column) (#27)
 - The `station` of a measurement is declared as enum in the API definition
@@ -14,6 +16,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Changed
 - The query logic of the measurement endpoints is moved to `api/helpers/measurements.js`, so that it can be shared with the air quality endpoints
 - DuckDB writes temporary files (when a query exceeds `DUCKDB_MEMORY_LIMIT`) to `DATA_DIR/.duckdb_tmp` instead of `.tmp` in the working directory, which is not writable in the docker image
+- The version of the API definition (`info.version`) is taken from `package.json`, it no longer has to be updated in `api/swagger/swagger.yaml`
 
 ## [3.0.0] - 2026-12-14
 ### Changed
@@ -150,7 +153,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `Fixed` for any bug fixes.
 - `Security` to invite users to upgrade in case of vulnerabilities.
 
-[Unreleased]: https://github.com/metaodi/tecdottir/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/metaodi/tecdottir/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/metaodi/tecdottir/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/metaodi/tecdottir/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/metaodi/tecdottir/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/metaodi/tecdottir/compare/v1.4.1...v1.5.0

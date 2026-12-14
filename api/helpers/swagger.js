@@ -23,6 +23,7 @@ const cors = require('cors');
 const yaml = require('js-yaml');
 
 const DEFINITION_FILE = path.join(__dirname, '..', 'swagger', 'swagger.yaml');
+const PACKAGE_VERSION = require('../../package.json').version;
 const CONTROLLERS_DIR = path.join(__dirname, '..', 'controllers');
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch'];
 
@@ -37,8 +38,11 @@ const SCHEMA_PROPERTIES = [
 // full-date from RFC 3339
 const DATE_REGEXP = /^\d{4}-([0]\d|1[012])-(0[1-9]|[12]\d|3[01])$/;
 
+// Loads the definition, `info.version` is set to the version of package.json
 function load(file) {
-    return yaml.load(fs.readFileSync(file || DEFINITION_FILE, 'utf8'));
+    var definition = yaml.load(fs.readFileSync(file || DEFINITION_FILE, 'utf8'));
+    definition.info = Object.assign({}, definition.info, { version: PACKAGE_VERSION });
+    return definition;
 }
 
 // JSON type of a value as reported in validation errors

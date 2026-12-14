@@ -34,3 +34,9 @@ describe('API definition (air quality)', function() {
         param.schema.enum.should.eql(Object.keys(data.AIRQUALITY_STATIONS));
     });
 });
+
+describe('API definition (version)', function() {
+    it('uses the version of package.json', function() {
+        swagger.load().info.version.should.equal(require('../../../package.json').version);
+    });
+});
