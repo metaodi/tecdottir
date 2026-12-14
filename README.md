@@ -92,7 +92,7 @@ fly deploy
 
 ## Create a new release
 
-1. Update the version number in `package.json` and `api/swagger/swagger.yaml`
+1. Update the version number in `package.json` (and `package-lock.json`, e.g. with `npm version 3.1.0 --no-git-tag-version`), the API definition uses it as well
 1. Update the `CHANGELOG.md`
 1. Push code to GitHub
 1. Create a new release on GitHub

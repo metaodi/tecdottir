@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Changed
 - The query logic of the measurement endpoints is moved to `api/helpers/measurements.js`, so that it can be shared with the air quality endpoints
 - DuckDB writes temporary files (when a query exceeds `DUCKDB_MEMORY_LIMIT`) to `DATA_DIR/.duckdb_tmp` instead of `.tmp` in the working directory, which is not writable in the docker image
+- The version of the API definition (`info.version`) is taken from `package.json`, it no longer has to be updated in `api/swagger/swagger.yaml`
 
 ## [3.0.0] - 2026-12-14
 ### Changed
