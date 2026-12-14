@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Move hosting from heroku to fly.io
 - Replace the PostgreSQL database with the parquet files of Open Data Zurich, queried with DuckDB
 - The app downloads the data every 10 minutes itself, the GitHub Action to update the database is no longer needed
-- Node.js 20 or newer is required
+- Node.js 20 or 22 is required (the swagger middleware does not run on Node.js 23+)
 
 ### Removed
 - Python scripts and shell scripts to import the CSV files into the database
