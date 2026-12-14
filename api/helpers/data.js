@@ -23,7 +23,7 @@ const VALUE_COLUMNS = {
     water_temperature: 'DOUBLE',
     wind_gust_max_10min: 'DOUBLE',
     wind_speed_avg_10min: 'DOUBLE',
-    wind_force_avg_10min: 'DOUBLE',
+    wind_force_avg_10min: 'INTEGER', // recalculated from wind_speed_avg_10min, see beaufortSql()
     wind_direction: 'INTEGER',
     windchill: 'DOUBLE',
     barometric_pressure_qfe: 'DOUBLE',
@@ -35,6 +35,20 @@ const VALUE_COLUMNS = {
 };
 
 const ROW_GROUP_SIZE = 50000;
+
+// Upper bounds (exclusive, in m/s, at 0.1 m/s resolution) of the Beaufort
+// scale 0..11 according to the WMO definition, everything above is 12.
+const BEAUFORT_LIMITS = [0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7];
+
+// SQL expression that converts a wind speed in m/s to the Beaufort scale.
+// The upstream column wind_force_avg_10min mostly contains the wind speed in
+// m/s instead of Beaufort (#45), therefore it is ignored and recalculated.
+function beaufortSql(speedColumn) {
+    const cases = BEAUFORT_LIMITS
+        .map((limit, force) => `WHEN ${speedColumn} < ${limit} THEN ${force}`)
+        .join(' ');
+    return `CAST(CASE WHEN ${speedColumn} IS NULL THEN NULL ${cases} ELSE ${BEAUFORT_LIMITS.length} END AS INTEGER)`;
+}
 
 let instancePromise = null;
 let readyPromise = Promise.resolve();
@@ -97,11 +111,14 @@ async function normalize(inputFile, outputFile) {
         .join(',\n            ');
     const sql = `
         COPY (
-            SELECT
-                CAST(timestamp_utc AS TIMESTAMPTZ) AS timestamp_utc,
-                CAST(timestamp_cet AS TIMESTAMPTZ) AS timestamp_cet,
-                ${casts}
-            FROM read_parquet(${sqlString(inputFile)})
+            SELECT * REPLACE (${beaufortSql('wind_speed_avg_10min')} AS wind_force_avg_10min)
+            FROM (
+                SELECT
+                    CAST(timestamp_utc AS TIMESTAMPTZ) AS timestamp_utc,
+                    CAST(timestamp_cet AS TIMESTAMPTZ) AS timestamp_cet,
+                    ${casts}
+                FROM read_parquet(${sqlString(inputFile)})
+            )
             ORDER BY timestamp_cet
         ) TO ${sqlString(outputFile)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE ${ROW_GROUP_SIZE})`;
     await withConnection((connection) => connection.run(sql));

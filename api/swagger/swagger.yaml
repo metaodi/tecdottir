@@ -188,7 +188,7 @@ components:
           type: object
           properties:
             value:
-              type: number
+              type: integer
               description: The value of the measurement
             unit:
               type: string
