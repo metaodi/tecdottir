@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Node.js 22 or newer is required, the app is tested on Node.js 22 and 24
 - Run the tests with mocha directly (`npm test`), the global `swagger` CLI is no longer needed
 
+### Fixed
+- Use `number` instead of `integer` in the API definition for `wind_force_avg_10min`, `precipitation`, `global_radiation` and `humidity`, as these values can be decimals (#53)
+
 ### Removed
 - Python scripts and shell scripts to import the CSV files into the database
 
