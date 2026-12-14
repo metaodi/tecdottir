@@ -195,6 +195,7 @@ function ready() {
 
 module.exports = {
     SOURCES,
+    VALUE_COLUMNS,
     source,
     stationFile,
     query,

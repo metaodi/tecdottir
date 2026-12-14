@@ -240,7 +240,7 @@ components:
           type: object
           properties:
             value:
-              type: integer
+              type: number
               description: The value of the measurement
             unit:
               type: string
@@ -266,7 +266,7 @@ components:
           type: object
           properties:
             value:
-              type: integer
+              type: number
               description: The value of the measurement
             unit:
               type: string
@@ -279,7 +279,7 @@ components:
           type: object
           properties:
             value:
-              type: integer
+              type: number
               description: The value of the measurement
             unit:
               type: string

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Run the tests with mocha directly (`npm test`), the global `swagger` CLI is no longer needed
 
 ### Fixed
+- The API definition declares `precipitation`, `global_radiation` and `humidity` as `number` instead of `integer`, as the API returns decimal values (#53)
 - `wind_force_avg_10min` is now calculated from `wind_speed_avg_10min` (Beaufort scale, integer). The upstream value is ignored, as it mostly contains the wind speed in m/s instead of Beaufort (#45)
 
 ### Removed
