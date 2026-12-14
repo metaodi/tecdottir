@@ -2,7 +2,7 @@ openapi: "3.0.0"
 info:
   version: "3.0.0"
   title: Tecdottir
-  description: This API returns data of the Tecson meteo station placed at Tiefenbrunnen and Mythenquai water police station.
+  description: This API returns data of the Tecson meteo station placed at Tiefenbrunnen and Mythenquai water police station and the air quality measurements of the city of Zurich.
   license:
       name: MIT License, © Stefan Oderbolz 2026
       url: https://github.com/metaodi/tecdottir/blob/master/LICENSE.md
@@ -13,6 +13,9 @@ tags:
   -
     name: measurements
     description: Measurement data
+  -
+    name: airquality
+    description: "Hourly air quality measurements of the city of Zurich (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte))"
 paths:
   /measurements:
     x-swagger-router-controller: measurement
@@ -87,13 +90,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /airquality:
+    x-swagger-router-controller: airquality
+    get:
+      tags:
+        - airquality
+      description: Returns the hourly air quality measurements of all stations. The timestamp is the start of the hourly interval.
+      operationId: allAirquality
+      parameters:
+        - $ref: "#/components/parameters/startDate"
+        - $ref: "#/components/parameters/endDate"
+        - name: sort
+          in: query
+          description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`. If `station` is not one of them, the result is additionally sorted by `station asc`"
+          required: false
+          schema:
+            type: string
+            default: "timestamp_cet desc"
+            pattern: '^((station|timestamp_cet|timestamp_utc|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AirqualityApiResponse"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /airquality/{station}:
+    x-swagger-router-controller: airquality
+    get:
+      tags:
+        - airquality
+      description: Returns the hourly air quality measurements of the specified station. The timestamp is the start of the hourly interval.
+      operationId: airquality
+      parameters:
+        - name: station
+          in: path
+          description: The station of which the values should be returned
+          required: true
+          schema:
+            type: string
+            enum: ["stampfenbachstrasse", "schimmelstrasse", "rosengartenstrasse", "heubeeribueel"]
+        - $ref: "#/components/parameters/startDate"
+        - $ref: "#/components/parameters/endDate"
+        - name: sort
+          in: query
+          description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`"
+          required: false
+          schema:
+            type: string
+            default: "timestamp_cet desc"
+            pattern: '^((timestamp_cet|timestamp_utc|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AirqualityApiResponse"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /stations:
     x-swagger-router-controller: measurement
     get:
       tags:
         - measurements
-      description: Returns the available stations
+        - airquality
+      description: "Returns the available stations: weather stations (`/measurements`) and air quality stations (`/airquality`)"
       operationId: stations
+      parameters:
+        - name: type
+          in: query
+          description: Only return the stations of this type
+          required: false
+          schema:
+            type: string
+            enum: ["weather", "airquality"]
       responses:
         "200":
           description: Success
@@ -362,6 +447,85 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MeasurementResponse"
+    AirqualityResponse:
+      required:
+        - station
+        - timestamp
+        - values
+      properties:
+         station:
+             type: string
+             description: The station of the measurement
+             enum: ["stampfenbachstrasse", "schimmelstrasse", "rosengartenstrasse", "heubeeribueel"]
+         timestamp:
+           type: string
+           format: date-time
+           description: Start of the hourly interval (UTC)
+         values:
+           $ref: "#/components/schemas/AirqualityMeasurement"
+    AirqualityMeasurement:
+      description: "Hourly means of the pollutants: `co` (carbon monoxide, mg/m³), `no` (nitric oxide, µg/m³), `no2` (nitrogen dioxide, µg/m³), `nox` (nitrogen oxides, ppb), `o3` (ozone, µg/m³), `pm10` and `pm25` (particulate matter PM10 and PM2.5, µg/m³), `so2` (sulphur dioxide, µg/m³). CO and SO2 are only available in historic data, a pollutant without measurement has the value `null`."
+      properties:
+        timestamp_cet:
+          type: object
+          properties:
+            value:
+              type: string
+              description: The start of the hourly interval in CET timezone
+            unit:
+              type: string
+              description: The unit of the measurement
+            status:
+              type: string
+              enum: [ok]
+        co:
+          $ref: "#/components/schemas/AirqualityValue"
+        no:
+          $ref: "#/components/schemas/AirqualityValue"
+        no2:
+          $ref: "#/components/schemas/AirqualityValue"
+        nox:
+          $ref: "#/components/schemas/AirqualityValue"
+        o3:
+          $ref: "#/components/schemas/AirqualityValue"
+        pm10:
+          $ref: "#/components/schemas/AirqualityValue"
+        pm25:
+          $ref: "#/components/schemas/AirqualityValue"
+        so2:
+          $ref: "#/components/schemas/AirqualityValue"
+    AirqualityValue:
+      type: object
+      properties:
+        value:
+          type: number
+          nullable: true
+          description: The value of the measurement
+        unit:
+          type: string
+          description: The unit of the measurement
+        status:
+          type: string
+          nullable: true
+          description: "`validated` (checked and cleaned up) or `provisional` (not yet validated, e.g. the values of the current year)"
+          enum: [validated, provisional, null]
+    AirqualityApiResponse:
+      required:
+        - ok
+        - total_count
+        - row_count
+        - result
+      properties:
+        ok:
+          type: boolean
+        total_count:
+            type: integer
+        row_count:
+            type: integer
+        result:
+          type: array
+          items:
+            $ref: "#/components/schemas/AirqualityResponse"
     StationApiResponse:
       required:
         - ok
@@ -377,11 +541,16 @@ components:
       required:
         - slug
         - title
+        - type
       properties:
         slug:
           type: string
         title:
           type: string
+        type:
+          type: string
+          description: "`weather` (see `/measurements`) or `airquality` (see `/airquality`)"
+          enum: [weather, airquality]
     ErrorResponse:
       required:
         - ok

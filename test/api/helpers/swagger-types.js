@@ -15,3 +15,22 @@ describe('API definition', function() {
         });
     });
 });
+
+describe('API definition (air quality)', function() {
+    var definition = swagger.load();
+    var measurement = definition.components.schemas.AirqualityMeasurement.properties;
+    var airquality = require('../../../api/controllers/airquality');
+
+    Object.keys(data.POLLUTANTS).forEach(function(pollutant) {
+        it(`declares the pollutant ${pollutant}`, function() {
+            should.exist(measurement[pollutant], `${pollutant} is missing in the definition`);
+            measurement[pollutant].$ref.should.equal('#/components/schemas/AirqualityValue');
+            should.exist(airquality.UNITS[pollutant], `${pollutant} has no unit`);
+        });
+    });
+
+    it('declares the air quality stations', function() {
+        var param = definition.paths['/airquality/{station}'].get.parameters[0];
+        param.schema.enum.should.eql(Object.keys(data.AIRQUALITY_STATIONS));
+    });
+});
