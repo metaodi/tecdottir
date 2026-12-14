@@ -1,103 +1,88 @@
 const _ = require('lodash');
 const Moment = require('moment-timezone');
-const { Pool } = require('pg')
-const result = require('dotenv').config()
-
-
-var ssl = {
-    rejectUnauthorized: false
-}
-if ("DATABASE_URL" in process.env && process.env.DATABASE_URL.includes('localhost')) {
-    ssl = false;
-} 
-const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: ssl
-});
-
-// the pool with emit an error on behalf of any idle clients
-// it contains if a backend error or network partition happens
-pool.on('error', (err, client) => {
-  console.error('Unexpected error on idle client', err) // your callback here
-  process.exit(-1)
-})
+const data = require('../helpers/data');
 
 exports.measurements = measurements;
 exports.stations = stations;
+exports.buildQuery = buildQuery;
+
+function parseNumber(parseFn) {
+    return (v) => (v === null || typeof v === 'undefined') ? null : parseFn(v);
+}
 
 var keyMapping = {
     'timestamp_cet': {
         unit: '',
-        parseFn: (v) => Moment(v).tz('Europe/Zurich').format()
+        parseFn: (v) => (v === null) ? null : Moment(v).tz('Europe/Zurich').format()
     },
     'air_temperature': {
         unit: '°C',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'water_temperature': {
         unit: '°C',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'wind_gust_max_10min': {
         unit: 'm/s',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'wind_speed_avg_10min': {
         unit: 'm/s',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'wind_force_avg_10min': {
         unit: 'bft',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'wind_direction': {
         unit: '°',
-        parseFn: parseInt
+        parseFn: parseNumber(parseInt)
     },
     'windchill': {
         unit: '°C',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'barometric_pressure_qfe': {
         unit: 'hPa',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'precipitation': {
         unit: 'mm',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'dew_point': {
         unit: '°C',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'global_radiation': {
         unit: 'W/m²',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'humidity': {
         unit: '%',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     },
     'water_level': {
         unit: 'm',
-        parseFn: parseFloat
+        parseFn: parseNumber(parseFloat)
     }
 };
 
 function measurements(req, res) {
-  queryDatabase(pool, req.swagger.params)
+  queryDatabase(req.swagger.params)
    .then(result => {
      res.json(result);
-   }) 
+   })
 }
 
-async function queryDatabase(pool, params) {
+async function queryDatabase(params) {
   var station = params.station.value;
   var startDate = params.startDate.value;
   var endDate = params.endDate.value;
   var sort = params.sort.value || 'timestamp_cet desc';
   // this is to avoid a BC-break, before introducing the sort value
-  // the result was always sorted by `timestamp_cet asc`, but we want to 
+  // the result was always sorted by `timestamp_cet asc`, but we want to
   // use `timestamp_cet desc` as default value on Swagger UI
   if (!params.sort.raw) {
       sort = 'timestamp_cet asc';
@@ -105,15 +90,14 @@ async function queryDatabase(pool, params) {
   var limit = (typeof params.limit.value !== 'undefined') ? params.limit.value : 500;
   var offset = params.offset.value || 0;
 
-  var queryObj = buildQuery(station, startDate, endDate, sort, limit, offset);
-  const {query, countQuery, queryParams, countParams} = queryObj;
-
-  var client;
   try {
-      client = await pool.connect()
-      const dbres = await client.query(query, queryParams);
-      const countRes = await client.query(countQuery, countParams);
-      var container = _.map(dbres.rows, function(row) {
+      var queryObj = buildQuery(station, startDate, endDate, sort, limit, offset);
+      const {query, countQuery, queryParams, countParams} = queryObj;
+
+      await data.ready();
+      const rows = await data.query(query, queryParams);
+      const countRows = await data.query(countQuery, countParams);
+      var container = _.map(rows, function(row) {
           return {
               'station': station,
               'timestamp': row['timestamp_utc'],
@@ -129,8 +113,8 @@ async function queryDatabase(pool, params) {
       });
       return {
           ok: true,
-          total_count: parseInt(countRes.rows[0]['total_count']),
-          row_count: dbres.rowCount,
+          total_count: Number(countRows[0]['total_count']),
+          row_count: rows.length,
           result: container
       };
   } catch (err) {
@@ -139,32 +123,32 @@ async function queryDatabase(pool, params) {
         ok: false,
         message: err
     };
-  } finally {
-      client.release()
   }
 }
 
+// `station` and `sort` are validated by the swagger definition (enum and pattern)
 function buildQuery(station, startDate, endDate, sort, limit, offset) {
-    var query = `SELECT * FROM ${station} WHERE 1 = 1`;
-    var countQuery = `SELECT COUNT(1) AS total_count FROM ${station} WHERE 1 = 1`;
+    var table = data.source(station);
+    var query = `SELECT * FROM ${table} WHERE 1 = 1`;
+    var countQuery = `SELECT COUNT(1) AS total_count FROM ${table} WHERE 1 = 1`;
     var params = [];
     var countParams = [];
 
     if (startDate) {
-        var startDateObj = Moment(startDate).tz('Europe/Zurich').startOf('day');
+        var startDateObj = Moment(startDate).tz('Europe/Zurich').startOf('day').toISOString();
         const sc = params.push(startDateObj);
-        query = `${query} AND timestamp_cet >= $${sc}`
+        query = `${query} AND timestamp_cet >= $${sc}::TIMESTAMPTZ`
         const csc = countParams.push(startDateObj)
-        countQuery = `${countQuery} AND timestamp_cet >= $${csc}`
+        countQuery = `${countQuery} AND timestamp_cet >= $${csc}::TIMESTAMPTZ`
     }
     if (endDate) {
-        var endDateObj = Moment(endDate).tz('Europe/Zurich').startOf('day');
+        var endDateObj = Moment(endDate).tz('Europe/Zurich').startOf('day').toISOString();
         const ec = params.push(endDateObj);
-        query = `${query} AND timestamp_cet < $${ec}`;
+        query = `${query} AND timestamp_cet < $${ec}::TIMESTAMPTZ`;
         const cec = countParams.push(endDateObj)
-        countQuery = `${countQuery} AND timestamp_cet < $${cec}`
+        countQuery = `${countQuery} AND timestamp_cet < $${cec}::TIMESTAMPTZ`
     }
-    
+
     query = `${query} ORDER BY ${sort}`;
 
     const lc = params.push(limit);

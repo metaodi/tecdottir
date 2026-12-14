@@ -54,26 +54,40 @@ To run the tests, use the following command:
 npm test
 ```
 
-## Local database
+## Data
 
-For local developlment you might want to use a local database in a docker container
+The API reads the [parquet files from Open Data Zurich](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen) with [DuckDB](https://duckdb.org/), there is no database.
 
+On startup and then every 10 minutes the app downloads both files (see `api/helpers/data.js`) and rewrites them to `data/<station>.parquet`:
+
+* numeric columns are cast to numbers (missing values are empty strings in the source files)
+* rows are sorted by timestamp and split into row groups of 50'000 rows, so DuckDB can skip most of the file when filtering by date
+
+The following environment variables can be used to configure the app:
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `10010` | Port of the HTTP server |
+| `DATA_DIR` | `./data` | Directory of the local parquet files |
+| `REFRESH_INTERVAL_MINUTES` | `10` | Interval to download the data (`0` = only on startup) |
+| `DUCKDB_MEMORY_LIMIT` | `256MB` | Memory limit of DuckDB |
+| `DUCKDB_THREADS` | `2` | Number of threads used by DuckDB |
+
+To run the app locally, use:
+
+```bash
+npm start
 ```
-docker run --rm -P -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD="1234" --name pg postgres:alpine
-```
 
-Or use the provided script:
+## Deployment
 
-```
-start_local_database.sh # start in it's own shell
-```
+The app runs on [fly.io](https://fly.io) (see `fly.toml` and `Dockerfile`).
+A GitHub Action deploys the app when a new release is created; it needs a `FLY_API_TOKEN` secret (create one with `fly tokens create deploy -a tecdottir`).
 
-Then you can set `DATABASE_URL` in `.env` to `postgresql://postgres:1234@localhost:5432/postgres`
+To deploy manually:
 
-
-Once the db is there, import the data:
-```
-setup_local_database.sh
+```bash
+fly deploy
 ```
 
 ## Create a new release
@@ -82,4 +96,4 @@ setup_local_database.sh
 1. Update the `CHANGELOG.md`
 1. Push code to GitHub
 1. Create a new release on GitHub
-1. Wait for the GitHub Action to deploy the app to heroku
+1. Wait for the GitHub Action to deploy the app to fly.io

@@ -3,6 +3,7 @@
 var SwaggerExpress = require('swagger-express-mw');
 var SwaggerUi = require('swagger-ui-express');
 var app = require('express')();
+var data = require('./api/helpers/data');
 
 module.exports = app; // for testing
 
@@ -47,6 +48,10 @@ SwaggerExpress.create(config, function(err, swaggerExpress) {
     //this is needed to avoid EADDRINUSE errors
     //see http://www.marcusoft.net/2015/10/eaddrinuse-when-watching-tests-with-mocha-and-supertest.html
     if(!module.parent) {
-        app.listen(port);
+        // download the parquet files now and refresh them periodically
+        data.start();
+        app.listen(port, function () {
+            console.log(`tecdottir listening on port ${port}`);
+        });
     }
 });

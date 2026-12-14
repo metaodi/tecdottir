@@ -1,4 +1,4 @@
-name: Deploy to heroku
+name: Deploy to fly.io
 
 on:
   release:
@@ -8,24 +8,23 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    concurrency: deploy-group
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 16
+          node-version: 22
       - name: Install dependencies
         run: |
           npm ci
-          npm install -g https://github.com/swagger-api/swagger-node 
-          
-      - name: Install heroku-cli
-        run: curl https://cli-assets.heroku.com/install-ubuntu.sh | sh
-          
+          npm install -g https://github.com/swagger-api/swagger-node
+
       - name: Run tests
         run: npm test
-        
-      - uses: akhileshns/heroku-deploy@v3.15.15
-        with:
-          heroku_api_key: ${{secrets.HEROKU_API_KEY}}
-          heroku_app_name: "tecdottir"
-          heroku_email: ${{secrets.HEROKU_EMAIL}}
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy to fly.io
+        run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

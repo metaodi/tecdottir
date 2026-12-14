@@ -1,12 +1,44 @@
 var should = require('should');
 var request = require('supertest');
 var fs = require('fs');
+var os = require('os');
+var path = require('path');
 var Sinon = require('sinon');
-var Moment = require('moment-timezone');
-const { Client, Pool } = require('pg');
+
+// use parquet files generated from the JSON fixtures instead of the real data
+var dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tecdottir-test-'));
+process.env.DATA_DIR = dataDir;
+
+var data = require('../../../api/helpers/data');
+var measurement = require('../../../api/controllers/measurement');
 var server = require('../../../app');
 
+var fixtures = {
+    mythenquai: './test/api/controllers/mythenquai-fixture-2017-03-31.json',
+    tiefenbrunnen: './test/api/controllers/tiefenbrunnen-fixture-2022-03-31.json'
+};
+
+// JSON fixture -> raw parquet (like the upstream file) -> normalized parquet
+async function createFixture(station, jsonFile) {
+    var raw = path.join(dataDir, `${station}.raw.parquet`);
+    await data.query(`COPY (
+        SELECT UNNEST(rows, recursive := true) FROM read_json('${path.resolve(jsonFile)}')
+    ) TO '${raw}' (FORMAT parquet)`);
+    await data.normalize(raw, data.stationFile(station));
+    fs.rmSync(raw);
+}
+
 describe('controllers', function() {
+    before(async function() {
+        for (var station of Object.keys(fixtures)) {
+            await createFixture(station, fixtures[station]);
+        }
+    });
+
+    after(function() {
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    });
+
     describe('measurements', function() {
         afterEach(function () {
             Sinon.restore();
@@ -15,21 +47,6 @@ describe('controllers', function() {
         describe('GET /measurements', function() {
 
             it('mythenquai should return a valid JSON response', function(done) {
-                // setup  mock
-                var content = fs.readFileSync('./test/api/controllers/mythenquai-fixture-2017-03-31.json');
-                var mockRes = JSON.parse(content);
-
-                var totalCount = fs.readFileSync('./test/api/controllers/total_count.json');
-                var mockCount = JSON.parse(totalCount);
-
-                var clientStub = Sinon.stub();
-                var queryStub = Sinon.stub();
-                queryStub.onFirstCall().resolves(mockRes);
-                queryStub.onSecondCall().resolves(mockCount);
-                clientStub.query = queryStub;
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
-                
                 request(server)
                   .get('/measurements/mythenquai')
                   .set('Accept', 'application/json')
@@ -40,9 +57,9 @@ describe('controllers', function() {
 
                     res.body.should.not.be.empty;
                     res.body.ok.should.equal(true);
-                    res.body.row_count.should.equal(3); 
-                    res.body.result.length.should.equal(3); 
-                    res.body.total_count.should.equal(123); 
+                    res.body.row_count.should.equal(3);
+                    res.body.result.length.should.equal(3);
+                    res.body.total_count.should.equal(3);
 
                     var firstResult = res.body.result[0];
                     var keys = Object.keys(firstResult.values);
@@ -84,11 +101,7 @@ describe('controllers', function() {
             });
 
             it('tiefenbrunnen should return ok = false for db error', function(done) {
-                // setup  mock
-                var clientStub = Sinon.stub();
-                clientStub.query = Sinon.stub().rejects("Error: DB");
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
+                Sinon.stub(data, 'query').rejects("Error: DB");
 
                 request(server)
                   .get('/measurements/tiefenbrunnen')
@@ -100,28 +113,13 @@ describe('controllers', function() {
 
                     res.body.should.not.be.empty;
                     res.body.ok.should.equal(false);
-                    res.body.message.name.should.equal("Error: DB"); 
+                    res.body.message.name.should.equal("Error: DB");
 
                     done();
                   });
             });
 
             it('tiefenbrunnen should return a valid JSON response', function(done) {
-                // setup  mock
-                var content = fs.readFileSync('./test/api/controllers/tiefenbrunnen-fixture-2022-03-31.json');
-                var mockRes = JSON.parse(content);
-
-                var totalCount = fs.readFileSync('./test/api/controllers/total_count.json');
-                var mockCount = JSON.parse(totalCount);
-
-                var clientStub = Sinon.stub();
-                var queryStub = Sinon.stub();
-                queryStub.onFirstCall().resolves(mockRes);
-                queryStub.onSecondCall().resolves(mockCount);
-                clientStub.query = queryStub;
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
-
                 request(server)
                   .get('/measurements/tiefenbrunnen')
                   .set('Accept', 'application/json')
@@ -132,9 +130,9 @@ describe('controllers', function() {
 
                     res.body.should.not.be.empty;
                     res.body.ok.should.equal(true);
-                    res.body.row_count.should.equal(3); 
-                    res.body.result.length.should.equal(3); 
-                    res.body.total_count.should.equal(123); 
+                    res.body.row_count.should.equal(3);
+                    res.body.result.length.should.equal(3);
+                    res.body.total_count.should.equal(3);
 
                     var firstResult = res.body.result[0];
                     var keys = Object.keys(firstResult.values);
@@ -165,19 +163,16 @@ describe('controllers', function() {
                     firstResult.values.dew_point.value.should.equal(7.6);
                     firstResult.values.dew_point.unit.should.equal('°C');
 
-                    firstResult.values.water_level.should.be.null;
-                    firstResult.values.global_radiation.should.be.null;
+                    should(firstResult.values.water_level.value).be.null();
+                    firstResult.values.water_level.unit.should.equal('m');
+                    should(firstResult.values.global_radiation.value).be.null();
+                    should(firstResult.values.precipitation.value).be.null();
 
                     done();
                   });
             });
 
             it('should not work without a station name', function(done) {
-                var clientStub = Sinon.stub();
-                clientStub.query = Sinon.stub().resolves({"rows": []});
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
-
                 request(server)
                   .get('/measurements')
                   .set('Accept', 'application/json')
@@ -188,77 +183,87 @@ describe('controllers', function() {
                   });
             });
 
-            it('should accept a startDate and endDate parameter', function(done) {
-                var clientStub = Sinon.stub();
-                clientStub.query = Sinon.stub().resolves({"rows": []});
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
+            it('should reject an unknown station', function(done) {
+                request(server)
+                  .get('/measurements/zuerichhorn')
+                  .set('Accept', 'application/json')
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    done();
+                  });
+            });
 
+            it('should accept a startDate and endDate parameter', function(done) {
                 request(server)
                   .get('/measurements/mythenquai')
-                  .query({ startDate: '2017-03-22'})
-                  .query({ endDate: '2017-03-23'})
+                  .query({ startDate: '2017-03-31'})
+                  .query({ endDate: '2017-04-01'})
                   .set('Accept', 'application/json')
                   .expect('Content-Type', /json/)
                   .expect(200)
                   .end(function(err, res) {
                     should.not.exist(err);
 
-                    res.body.should.not.be.empty;
+                    res.body.ok.should.equal(true);
+                    res.body.row_count.should.equal(3);
+                    res.body.total_count.should.equal(3);
+
+                    done();
+                  });
+            });
+
+            it('should filter by date in the Europe/Zurich timezone', function(done) {
+                // the first fixture row is 2017-03-31 00:00 in Zurich, i.e. 2017-03-30 22:00 UTC
+                request(server)
+                  .get('/measurements/mythenquai')
+                  .query({ startDate: '2017-03-30'})
+                  .query({ endDate: '2017-03-31'})
+                  .set('Accept', 'application/json')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.row_count.should.equal(0);
+                    res.body.total_count.should.equal(0);
 
                     done();
                   });
             });
 
             it('should accept pagination parameter', function(done) {
-                var clientStub = Sinon.stub();
-                clientStub.query = Sinon.stub().resolves({"rows": []});
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
+                var spy = Sinon.spy(data, 'query');
 
                 request(server)
                   .get('/measurements/mythenquai')
-                  .query({ startDate: '2022-06-22'})
-                  .query({ endDate: '2022-06-23'})
+                  .query({ startDate: '2017-03-31'})
+                  .query({ endDate: '2017-04-01'})
                   .query({ sort: 'air_temperature desc'})
-                  .query({ limit: 10})
-                  .query({ offset: 0})
+                  .query({ limit: 2})
+                  .query({ offset: 1})
                   .set('Accept', 'application/json')
                   .expect('Content-Type', /json/)
                   .expect(200)
                   .end(function(err, res) {
                     should.not.exist(err);
 
-                    res.body.should.not.be.empty;
-                    var query =   `SELECT * FROM mythenquai
-                                   WHERE 1 = 1 
-                                   AND timestamp_cet >= $1
-                                   AND timestamp_cet < $2
-                                   ORDER BY air_temperature desc
-                                   LIMIT $3
-                                   OFFSET $4`;
-                    var cleanQuery = query.replace(/\s+/g, " ");
-                    var args = clientStub.query.getCall(0).args;
+                    res.body.ok.should.equal(true);
+                    res.body.row_count.should.equal(2);
+                    res.body.total_count.should.equal(3);
+                    var temps = res.body.result.map((r) => r.values.air_temperature.value);
+                    temps[0].should.be.aboveOrEqual(temps[1]);
 
-                    var argQuery = args[0].replace(/\s+/g, " ");
-                    argQuery.should.be.equal(cleanQuery);
-
-                    var [startParam, endParam, limitParam, offsetParam] = args[1];
-                    args[1].length.should.be.equal(4);
-                    startParam.toISOString().should.be.equal('2022-06-21T22:00:00.000Z');
-                    endParam.toISOString().should.be.equal('2022-06-22T22:00:00.000Z');
-                    limitParam.should.be.equal(10);
-                    offsetParam.should.be.equal(0);
+                    var [query, params] = spy.getCall(0).args;
+                    query.should.match(/ORDER BY air_temperature desc LIMIT \$3 OFFSET \$4$/);
+                    params.should.eql(['2017-03-30T22:00:00.000Z', '2017-03-31T22:00:00.000Z', 2, 1]);
 
                     done();
                   });
             });
 
             it('should use default parameters', function(done) {
-                var clientStub = Sinon.stub();
-                clientStub.query = Sinon.stub().resolves({"rows": []});
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
+                var spy = Sinon.spy(data, 'query');
 
                 request(server)
                   .get('/measurements/tiefenbrunnen')
@@ -269,31 +274,15 @@ describe('controllers', function() {
                     should.not.exist(err);
 
                     res.body.should.not.be.empty;
-                    var today = Moment().tz('Europe/Zurich').startOf('day');
-                    var args = clientStub.query.getCall(0).args[1];
-                    var [limitParam, offsetParam] = args;
-                    args.length.should.be.equal(2);
-                    limitParam.should.be.equal(500);
-                    offsetParam.should.be.equal(0);
+                    var [query, params] = spy.getCall(0).args;
+                    query.should.match(/ORDER BY timestamp_cet asc LIMIT \$1 OFFSET \$2$/);
+                    params.should.eql([500, 0]);
 
                     done();
                   });
             });
 
-            it('should return an empty array for an empty result JSON', function(done) {
-                // setup  mock
-                var content = fs.readFileSync('./test/api/controllers/tiefenbrunnen-fixture-empty.json');
-                var totalCount = fs.readFileSync('./test/api/controllers/total_count.json');
-                var mockRes = JSON.parse(content);
-                var mockCount = JSON.parse(totalCount);
-                var clientStub = Sinon.stub();
-                var queryStub = Sinon.stub();
-                queryStub.onFirstCall().resolves(mockRes);
-                queryStub.onSecondCall().resolves(mockCount);
-                clientStub.query = queryStub;
-                clientStub.release = Sinon.stub();
-                var stubPool = Sinon.stub(Pool.prototype, 'connect').resolves(clientStub);
-
+            it('should return an empty array for an empty result', function(done) {
                 request(server)
                   .get('/measurements/tiefenbrunnen')
                   .query({ startDate: '2117-03-25'})
@@ -307,13 +296,68 @@ describe('controllers', function() {
                     res.body.should.not.be.empty;
                     res.body.ok.should.equal(true);
                     res.body.result.length.should.equal(0);
-                    res.body.row_count.should.equal(0); 
-                    res.body.total_count.should.equal(123); 
+                    res.body.row_count.should.equal(0);
+                    res.body.total_count.should.equal(0);
 
                     done();
                   });
             });
         });
+
+        describe('buildQuery', function() {
+            it('should read from the parquet file of the station', function() {
+                var q = measurement.buildQuery('mythenquai', '2022-06-22', '2022-06-23', 'air_temperature desc', 10, 0);
+                var file = data.stationFile('mythenquai');
+                q.query.should.equal(
+                    `SELECT * FROM read_parquet('${file}') WHERE 1 = 1` +
+                    ' AND timestamp_cet >= $1::TIMESTAMPTZ AND timestamp_cet < $2::TIMESTAMPTZ' +
+                    ' ORDER BY air_temperature desc LIMIT $3 OFFSET $4'
+                );
+                q.queryParams.should.eql(['2022-06-21T22:00:00.000Z', '2022-06-22T22:00:00.000Z', 10, 0]);
+                q.countQuery.should.equal(
+                    `SELECT COUNT(1) AS total_count FROM read_parquet('${file}') WHERE 1 = 1` +
+                    ' AND timestamp_cet >= $1::TIMESTAMPTZ AND timestamp_cet < $2::TIMESTAMPTZ'
+                );
+                q.countParams.should.eql(['2022-06-21T22:00:00.000Z', '2022-06-22T22:00:00.000Z']);
+            });
+
+            it('should reject unknown stations', function() {
+                (function() {
+                    measurement.buildQuery('mythenquai; DROP', null, null, 'timestamp_cet asc', 10, 0);
+                }).should.throw(/Unknown station/);
+            });
+        });
+    });
+
+    describe('data', function() {
+        it('should normalize empty strings to NULL and sort by timestamp', async function() {
+            var raw = path.join(dataDir, 'raw-strings.parquet');
+            var out = path.join(dataDir, 'normalized.parquet');
+            await data.query(`COPY (
+                SELECT * FROM (VALUES
+                    ('2020-01-01T00:10:00Z'::TIMESTAMPTZ, '2020-01-01T00:10:00Z'::TIMESTAMPTZ, 1.5, '', 1.0, 1.0, 1.0, 10, 1.0, '950.1', '', 1.0, '5', 80.0, '405.9'),
+                    ('2020-01-01T00:00:00Z'::TIMESTAMPTZ, '2020-01-01T00:00:00Z'::TIMESTAMPTZ, 1.4, '4.2', 1.0, 1.0, 1.0, 20, 1.0, '', '0', 1.0, '', 81.0, '')
+                ) t(timestamp_utc, timestamp_cet, air_temperature, water_temperature, wind_gust_max_10min,
+                    wind_speed_avg_10min, wind_force_avg_10min, wind_direction, windchill, barometric_pressure_qfe,
+                    precipitation, dew_point, global_radiation, humidity, water_level)
+            ) TO '${raw}' (FORMAT parquet)`);
+
+            var stats = await data.normalize(raw, out);
+            stats.rowCount.should.equal(2);
+            stats.latest.toISOString().should.equal('2020-01-01T00:10:00.000Z');
+
+            var rows = await data.query(`SELECT * FROM read_parquet('${out}')`);
+            rows[0].timestamp_utc.toISOString().should.equal('2020-01-01T00:00:00.000Z');
+            rows[0].water_temperature.should.equal(4.2);
+            should(rows[0].barometric_pressure_qfe).be.null();
+            should(rows[0].water_level).be.null();
+            should(rows[1].water_temperature).be.null();
+            rows[1].water_level.should.equal(405.9);
+            rows[1].wind_direction.should.equal(10);
+        });
+    });
+
+    describe('stations', function() {
         describe('GET /stations', function() {
 
             it('should return a valid JSON response', function(done) {
@@ -327,7 +371,7 @@ describe('controllers', function() {
 
                     res.body.should.not.be.empty;
                     res.body.ok.should.equal(true);
-                    res.body.result.length.should.equal(2); 
+                    res.body.result.length.should.equal(2);
 
                     var firstResult = res.body.result[0];
                     firstResult.slug.should.equal('tiefenbrunnen');

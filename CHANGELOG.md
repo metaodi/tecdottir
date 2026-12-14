@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+### Changed
+- Move hosting from heroku to fly.io
+- Replace the PostgreSQL database with the parquet files of Open Data Zurich, queried with DuckDB
+- The app downloads the data every 10 minutes itself, the GitHub Action to update the database is no longer needed
+- Node.js 20 or newer is required
+
+### Removed
+- Python scripts and shell scripts to import the CSV files into the database
 
 ## [2.0.0] - 2024-10-15
 ### Changed
