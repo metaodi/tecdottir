@@ -14,6 +14,39 @@ tags:
     name: measurements
     description: Measurement data
 paths:
+  /measurements:
+    x-swagger-router-controller: measurement
+    get:
+      tags:
+        - measurements
+      description: Returns the measurements values of all stations
+      operationId: allMeasurements
+      parameters:
+        - $ref: "#/components/parameters/startDate"
+        - $ref: "#/components/parameters/endDate"
+        - name: sort
+          in: query
+          description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`. If `station` is not one of them, the result is additionally sorted by `station asc`"
+          required: false
+          schema:
+            type: string
+            default: "timestamp_cet desc"
+            pattern: '^((station|timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level) ?(asc|desc)?,?)*$'
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasurementApiResponse"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /measurements/{station}:
     x-swagger-router-controller: measurement
     get:
@@ -29,20 +62,8 @@ paths:
           schema:
             type: string
             enum: ["tiefenbrunnen", "mythenquai"]
-        - name: startDate
-          in: query
-          description: "The start date after which the measurements should be returned. Format: YYYY-MM-DD"
-          required: false
-          schema:
-            type: string
-            format: date
-        - name: endDate
-          in: query
-          description: "The end date before which the measurements should be returned. Format: YYYY-MM-DD"
-          required: false
-          schema:
-            type: string
-            format: date
+        - $ref: "#/components/parameters/startDate"
+        - $ref: "#/components/parameters/endDate"
         - name: sort
           in: query
           description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`"
@@ -51,23 +72,8 @@ paths:
             type: string
             default: "timestamp_cet desc"
             pattern: '^((timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level) ?(asc|desc)?,?)*$'
-        - name: limit
-          in: query
-          description: "Number of rows to return (maximum: 1000)"
-          required: false
-          schema:
-            type: integer
-            minimum: 0
-            default: 500
-            maximum: 1000
-        - name: offset
-          in: query
-          description: "Number of rows to offset (needed for pagination)"
-          required: false
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
       responses:
         "200":
           description: Success
@@ -103,6 +109,42 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 # complex objects have schema definitions
 components:
+  parameters:
+    startDate:
+      name: startDate
+      in: query
+      description: "The start date after which the measurements should be returned. Format: YYYY-MM-DD"
+      required: false
+      schema:
+        type: string
+        format: date
+    endDate:
+      name: endDate
+      in: query
+      description: "The end date before which the measurements should be returned. Format: YYYY-MM-DD"
+      required: false
+      schema:
+        type: string
+        format: date
+    limit:
+      name: limit
+      in: query
+      description: "Number of rows to return (maximum: 1000)"
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 500
+        maximum: 1000
+    offset:
+      name: offset
+      in: query
+      description: "Number of rows to offset (needed for pagination)"
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
   schemas:
     MeasurementResponse:
       required:
@@ -112,6 +154,8 @@ components:
       properties:
          station:
              type: string
+             description: The station of the measurement
+             enum: ["tiefenbrunnen", "mythenquai"]
          timestamp:
            type: string
            format: date-time

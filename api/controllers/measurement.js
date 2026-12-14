@@ -3,6 +3,7 @@ const Moment = require('moment-timezone');
 const data = require('../helpers/data');
 
 exports.measurements = measurements;
+exports.allMeasurements = measurements; // GET /measurements (all stations)
 exports.stations = stations;
 exports.buildQuery = buildQuery;
 
@@ -77,7 +78,8 @@ function measurements(req, res) {
 }
 
 async function queryDatabase(params) {
-  var station = params.station.value;
+  // without a station (GET /measurements) the measurements of all stations are returned
+  var station = params.station ? params.station.value : null;
   var startDate = params.startDate.value;
   var endDate = params.endDate.value;
   var sort = params.sort.value || 'timestamp_cet desc';
@@ -99,9 +101,9 @@ async function queryDatabase(params) {
       const countRows = await data.query(countQuery, countParams);
       var container = _.map(rows, function(row) {
           return {
-              'station': station,
+              'station': row['station'],
               'timestamp': row['timestamp_utc'],
-              'values': _.mapValues(_.omit(row, ['timestamp_utc']), function(element, attr) {
+              'values': _.mapValues(_.omit(row, ['station', 'timestamp_utc']), function(element, attr) {
                   var config = configFor(attr, keyMapping);
                   return {
                       'value': config.parseFn(element),
@@ -126,9 +128,18 @@ async function queryDatabase(params) {
   }
 }
 
-// `station` and `sort` are validated by the swagger definition (enum and pattern)
+// SQL table expression with a `station` column for the given station,
+// or for all stations (UNION ALL) if no station is given
+function stationTable(station) {
+    var stations = station ? [station] : Object.keys(data.SOURCES);
+    var selects = stations.map((s) => `SELECT ${data.sqlString(s)} AS station, * FROM ${data.source(s)}`);
+    return `(${selects.join(' UNION ALL ')})`;
+}
+
+// `station` and `sort` are validated by the swagger definition (enum and pattern),
+// if `station` is empty, the measurements of all stations are queried
 function buildQuery(station, startDate, endDate, sort, limit, offset) {
-    var table = data.source(station);
+    var table = stationTable(station);
     var query = `SELECT * FROM ${table} WHERE 1 = 1`;
     var countQuery = `SELECT COUNT(1) AS total_count FROM ${table} WHERE 1 = 1`;
     var params = [];
@@ -149,6 +160,11 @@ function buildQuery(station, startDate, endDate, sort, limit, offset) {
         countQuery = `${countQuery} AND timestamp_cet < $${cec}::TIMESTAMPTZ`
     }
 
+    // measurements of different stations have the same timestamps,
+    // sort by station as well to get a stable order (needed for pagination)
+    if (!station && !/(^|,)\s*station\b/.test(sort)) {
+        sort = `${sort}, station asc`;
+    }
     query = `${query} ORDER BY ${sort}`;
 
     const lc = params.push(limit);

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+### Added
+- New endpoint `GET /measurements` to query the measurements of all stations at once (same parameters as `/measurements/{station}`, `station` can be used as sort column) (#27)
+- The `station` of a measurement is declared as enum in the API definition
+- The request validation supports local references (`$ref`) to parameters, the common parameters are defined in `components/parameters`
 
 ## [3.0.0] - 2026-12-14
 ### Changed
