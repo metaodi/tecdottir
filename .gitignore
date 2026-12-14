@@ -37,3 +37,6 @@ pyenv
 
 # config
 .env
+
+# Local copy of the parquet files
+data/

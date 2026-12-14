@@ -1,0 +1,10 @@
+.git
+.github
+.env
+node_modules
+data
+test
+*.md
+fly.toml
+Dockerfile
+.dockerignore
