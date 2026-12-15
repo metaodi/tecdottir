@@ -24,7 +24,9 @@ describe('API definition (air quality)', function() {
     Object.keys(data.POLLUTANTS).forEach(function(pollutant) {
         it(`declares the pollutant ${pollutant}`, function() {
             should.exist(measurement[pollutant], `${pollutant} is missing in the definition`);
-            measurement[pollutant].$ref.should.equal('#/components/schemas/AirqualityValue');
+            // `allOf` is used to add a description to the reference
+            var ref = measurement[pollutant].$ref || measurement[pollutant].allOf[0].$ref;
+            ref.should.equal('#/components/schemas/AirqualityValue');
             should.exist(airquality.UNITS[pollutant], `${pollutant} has no unit`);
         });
     });
