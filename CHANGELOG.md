@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+
+## [3.2.0] - 2026-12-15
 ### Changed
 - Improved documentation: the README and the API definition (Swagger UI on `/docs`) describe the stations, every measured value (unit, meaning, which station measures it), the query parameters and contain examples
 
@@ -155,7 +157,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `Fixed` for any bug fixes.
 - `Security` to invite users to upgrade in case of vulnerabilities.
 
-[Unreleased]: https://github.com/metaodi/tecdottir/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/metaodi/tecdottir/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/metaodi/tecdottir/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/metaodi/tecdottir/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/metaodi/tecdottir/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/metaodi/tecdottir/compare/v1.5.0...v2.0.0
