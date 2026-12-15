@@ -3,7 +3,40 @@ info:
   # replaced with the version of package.json when the definition is loaded (see api/helpers/swagger.js)
   version: "see package.json"
   title: Tecdottir
-  description: This API returns data of the Tecson meteo station placed at Tiefenbrunnen and Mythenquai water police station and the air quality measurements of the city of Zurich.
+  description: |
+    Weather and air quality data of the city of Zurich as JSON, based on [Open Data Zurich](https://data.stadt-zuerich.ch).
+
+    ### Weather (`/measurements`)
+    Measurements of the two weather stations of the Zurich water police, a new value every **10 minutes since 2007**
+    (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen)):
+
+    | Station | Location | Live view |
+    |---|---|---|
+    | `tiefenbrunnen` | Water police building at Tiefenbrunnen, east shore of Lake Zurich | [tecson-data.ch](https://www.tecson-data.ch/zurich/tiefenbrunnen/index.php) |
+    | `mythenquai` | Harbour Enge at Mythenquai, west shore of Lake Zurich | [tecson-data.ch](https://www.tecson-data.ch/zurich/mythenquai/index.php) |
+
+    Both stations measure air and water temperature, wind, air pressure, dew point and humidity.
+    Precipitation, global radiation and the water level of the lake are **only measured at Mythenquai**.
+    See the schema `Measurement` below for a description of every value.
+
+    ### Air quality (`/airquality`)
+    Hourly means of air pollutants (NO2, O3, PM10, PM2.5, …) measured by the city of Zurich **since 1983**
+    at the stations `stampfenbachstrasse`, `schimmelstrasse`, `rosengartenstrasse` and `heubeeribueel`
+    (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte)).
+    See the schema `AirqualityMeasurement` below.
+
+    ### Usage
+    * `startDate` and `endDate` filter by local date (Europe/Zurich), `endDate` is exclusive: `startDate=2026-07-01&endDate=2026-07-02` returns the values of July 1.
+    * At most 1000 rows are returned per request, use `limit` and `offset` to page through the result (`total_count` is the number of matching rows).
+    * Without `sort` the weather data is sorted by `timestamp_cet asc` (oldest first), the air quality data by `timestamp_cet desc`.
+    * Values that were not measured (e.g. sensor not available or broken) are `null`.
+
+    Examples:
+    * Latest values of Mythenquai: [`/measurements/mythenquai?sort=timestamp_cet desc&limit=1`](/measurements/mythenquai?sort=timestamp_cet%20desc&limit=1)
+    * Water level in July 2026: [`/measurements/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level desc&limit=10`](/measurements/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level%20desc&limit=10)
+    * Latest values of all air quality stations: [`/airquality?limit=4`](/airquality?limit=4)
+
+    The source code is on [GitHub](https://github.com/metaodi/tecdottir).
   license:
       name: MIT License, © Stefan Oderbolz 2026
       url: https://github.com/metaodi/tecdottir/blob/master/LICENSE.md
@@ -13,7 +46,7 @@ servers:
 tags:
   -
     name: measurements
-    description: Measurement data
+    description: "Weather data of the stations Tiefenbrunnen and Mythenquai, every 10 minutes since 2007 (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen))"
   -
     name: airquality
     description: "Hourly air quality measurements of the city of Zurich (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte))"
@@ -23,7 +56,7 @@ paths:
     get:
       tags:
         - measurements
-      description: Returns the measurements values of all stations
+      description: Returns the weather measurements of both stations (`tiefenbrunnen` and `mythenquai`), one entry per station and 10 minute interval.
       operationId: allMeasurements
       parameters:
         - $ref: "#/components/parameters/startDate"
@@ -56,12 +89,12 @@ paths:
     get:
       tags:
         - measurements
-      description: Returns the measurements values of the specified station
+      description: "Returns the weather measurements of one station, one entry per 10 minute interval. Without `sort` the result is sorted by `timestamp_cet asc` (oldest first)."
       operationId: measurements
       parameters:
         - name: station
           in: path
-          description: The station of which the values should be returned
+          description: "The weather station: `tiefenbrunnen` (east shore of the lake) or `mythenquai` (west shore, additionally measures precipitation, global radiation and water level)"
           required: true
           schema:
             type: string
@@ -134,7 +167,7 @@ paths:
       parameters:
         - name: station
           in: path
-          description: The station of which the values should be returned
+          description: "The air quality station: `stampfenbachstrasse`, `schimmelstrasse`, `rosengartenstrasse` or `heubeeribueel`. Not every station measures every pollutant."
           required: true
           schema:
             type: string
@@ -199,7 +232,7 @@ components:
     startDate:
       name: startDate
       in: query
-      description: "The start date after which the measurements should be returned. Format: YYYY-MM-DD"
+      description: "Only return measurements from this date on (inclusive, local time Europe/Zurich). Format: YYYY-MM-DD"
       required: false
       schema:
         type: string
@@ -207,7 +240,7 @@ components:
     endDate:
       name: endDate
       in: query
-      description: "The end date before which the measurements should be returned. Format: YYYY-MM-DD"
+      description: "Only return measurements before this date (exclusive, local time Europe/Zurich), e.g. `startDate=2026-07-01&endDate=2026-07-02` returns one day. Format: YYYY-MM-DD"
       required: false
       schema:
         type: string
@@ -225,7 +258,7 @@ components:
     offset:
       name: offset
       in: query
-      description: "Number of rows to offset (needed for pagination)"
+      description: "Number of rows to skip (for pagination: request the next page with `offset` + `limit` until `offset` >= `total_count`)"
       required: false
       schema:
         type: integer
@@ -245,12 +278,15 @@ components:
          timestamp:
            type: string
            format: date-time
+           description: Time of the measurement (UTC)
          values:
            $ref: "#/components/schemas/Measurement"
     Measurement:
+      description: "Values of one 10 minute interval. Every value is an object with `value`, `unit` and `status`. A value that was not measured is `null`."
       properties:
         timestamp_cet:
           type: object
+          description: "Local time of the measurement (Europe/Zurich, CET/CEST) as ISO 8601 string, e.g. `2026-12-15T10:10:00+01:00`. The `unit` is empty."
           properties:
             value:
               type: string
@@ -260,176 +296,215 @@ components:
               description: The unit of the measurement
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         air_temperature:
           type: object
+          description: "Air temperature in °C, measured 2 m above ground."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "°C"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         water_temperature:
           type: object
+          description: "Water temperature of Lake Zurich in °C, measured 1 m below the surface."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "°C"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         wind_gust_max_10min:
           type: object
+          description: "Strongest wind gust within the 10 minute interval in m/s (× 3.6 = km/h)."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "m/s"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         wind_speed_avg_10min:
           type: object
+          description: "Average wind speed within the 10 minute interval in m/s (× 3.6 = km/h)."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "m/s"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         wind_force_avg_10min:
           type: object
+          description: "Average wind force within the 10 minute interval on the Beaufort scale (0–12). Calculated by the API from `wind_speed_avg_10min` according to the WMO definition."
           properties:
             value:
               type: integer
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "bft"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         wind_direction:
           type: object
+          description: "Direction the wind is coming from in degrees: 0/360 = north, 90 = east, 180 = south, 270 = west. Most values of 0 occur when there is no wind."
           properties:
             value:
               type: integer
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "°"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         windchill:
           type: object
+          description: "Wind chill (felt temperature) in °C, combines air temperature and wind speed."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "°C"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         barometric_pressure_qfe:
           type: object
+          description: "Air pressure at station level (QFE, about 406 m a.s.l.) in hPa. To get the pressure reduced to sea level (QNH) add about 47 hPa."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "hPa"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         precipitation:
           type: object
+          description: "Precipitation sum in mm (1 mm = 1 litre per m²). **Only measured at Mythenquai**, `null` at Tiefenbrunnen."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "mm"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         dew_point:
           type: object
+          description: "Dew point in °C: the temperature at which the air would be saturated with water vapour."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "°C"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         global_radiation:
           type: object
+          description: "Global (solar) radiation in W/m². **Only measured at Mythenquai**, `null` at Tiefenbrunnen."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "W/m²"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         humidity:
           type: object
+          description: "Relative humidity in %."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "%"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
         water_level:
           type: object
+          description: "Water level of Lake Zurich in metres above sea level (e.g. `405.92`). **Only measured at Mythenquai**, `null` at Tiefenbrunnen."
           properties:
             value:
               type: number
+              nullable: true
               description: The value of the measurement
             unit:
               type: string
               description: The unit of the measurement
+              example: "m"
             status:
               type: string
-              description: Indicates whether the measurement is currently broken or not
+              description: "Indicates whether the measurement is currently broken or not (currently always `ok`)"
               enum: [ok, broken]
     MeasurementApiResponse:
       required:
@@ -440,10 +515,13 @@ components:
       properties:
         ok:
           type: boolean
+          description: "`true` if the request was successful"
         total_count:
             type: integer
+            description: Number of rows matching the filter (independent of `limit` and `offset`)
         row_count:
             type: integer
+            description: Number of rows in this response
         result:
           type: array
           items:
@@ -465,7 +543,7 @@ components:
          values:
            $ref: "#/components/schemas/AirqualityMeasurement"
     AirqualityMeasurement:
-      description: "Hourly means of the pollutants: `co` (carbon monoxide, mg/m³), `no` (nitric oxide, µg/m³), `no2` (nitrogen dioxide, µg/m³), `nox` (nitrogen oxides, ppb), `o3` (ozone, µg/m³), `pm10` and `pm25` (particulate matter PM10 and PM2.5, µg/m³), `so2` (sulphur dioxide, µg/m³). CO and SO2 are only available in historic data, a pollutant without measurement has the value `null`."
+      description: "Hourly means of the pollutants. Every value is an object with `value`, `unit` and `status`. Not every station measures every pollutant, CO and SO2 are only available in historic data, a pollutant without measurement has the value `null`."
       properties:
         timestamp_cet:
           type: object
@@ -480,21 +558,37 @@ components:
               type: string
               enum: [ok]
         co:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Carbon monoxide (CO) in mg/m³, only in historic data"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
         no:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Nitric oxide (NO) in µg/m³"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
         no2:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Nitrogen dioxide (NO2) in µg/m³, mainly from road traffic"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
         nox:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Nitrogen oxides (NOx = NO + NO2) in ppb"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
         o3:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Ozone (O3) in µg/m³, highest on sunny summer afternoons"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
         pm10:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Particulate matter with a diameter below 10 µm (PM10) in µg/m³"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
         pm25:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Fine particulate matter with a diameter below 2.5 µm (PM2.5) in µg/m³"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
         so2:
-          $ref: "#/components/schemas/AirqualityValue"
+          description: "Sulphur dioxide (SO2) in µg/m³, only in historic data"
+          allOf:
+            - $ref: "#/components/schemas/AirqualityValue"
     AirqualityValue:
       type: object
       properties:
@@ -519,10 +613,13 @@ components:
       properties:
         ok:
           type: boolean
+          description: "`true` if the request was successful"
         total_count:
             type: integer
+            description: Number of rows matching the filter (independent of `limit` and `offset`)
         row_count:
             type: integer
+            description: Number of rows in this response
         result:
           type: array
           items:
@@ -546,8 +643,10 @@ components:
       properties:
         slug:
           type: string
+          description: "Identifier of the station, used in the path of `/measurements/{station}` or `/airquality/{station}`"
         title:
           type: string
+          description: Name of the station
         type:
           type: string
           description: "`weather` (see `/measurements`) or `airquality` (see `/airquality`)"

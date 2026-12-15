@@ -2,18 +2,120 @@
 
 # tecdottir
 
-This is a project to get measurements from tecson meteo stations.
+tecdottir is a REST API for the **weather data of Lake Zurich** and the **air quality data of the City of Zurich**, based on [Open Data Zurich](https://data.stadt-zuerich.ch).
 
-The City of Zurich has two such stations:
+* API: https://tecdottir.metaodi.ch
+* Interactive documentation (Swagger UI): https://tecdottir.metaodi.ch/docs
+* OpenAPI definition: https://tecdottir.metaodi.ch/swagger
 
-* [Tiefenbrunnen](https://www.tecson-data.ch/zurich/tiefenbrunnen/index.php)
-* [Mythenquai](https://www.tecson-data.ch/zurich/mythenquai/index.php)
+```bash
+curl "https://tecdottir.metaodi.ch/measurements/mythenquai?sort=timestamp_cet%20desc&limit=1"
+```
 
-The data is available as [CSV from Open Data Zurich](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen).
+```json
+{
+  "ok": true,
+  "total_count": 1009092,
+  "row_count": 1,
+  "result": [
+    {
+      "station": "mythenquai",
+      "timestamp": "2026-12-15T09:10:00.000Z",
+      "values": {
+        "timestamp_cet": { "value": "2026-12-15T10:10:00+01:00", "unit": "", "status": "ok" },
+        "air_temperature": { "value": 9.3, "unit": "°C", "status": "ok" },
+        "water_temperature": { "value": 7.5, "unit": "°C", "status": "ok" },
+        "water_level": { "value": 405.92, "unit": "m", "status": "ok" },
+        "...": {}
+      }
+    }
+  ]
+}
+```
 
-tecdottir is an API based on this data.
+## Endpoints
 
-Additionally the API provides the hourly [air quality measurements of the City of Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte) (since 1983) of the stations Stampfenbachstrasse, Schimmelstrasse, Rosengartenstrasse and Heubeeribüel on `/airquality`.
+| Endpoint | Description |
+|---|---|
+| `GET /measurements` | Weather data of both stations |
+| `GET /measurements/{station}` | Weather data of one station (`tiefenbrunnen` or `mythenquai`) |
+| `GET /airquality` | Air quality data of all stations |
+| `GET /airquality/{station}` | Air quality data of one station |
+| `GET /stations` | List of all stations (filter with `?type=weather` or `?type=airquality`) |
+
+All measurement endpoints support these query parameters:
+
+| Parameter | Description |
+|---|---|
+| `startDate` | Only values from this date on (`YYYY-MM-DD`, inclusive, local time Europe/Zurich) |
+| `endDate` | Only values before this date (`YYYY-MM-DD`, exclusive), e.g. `startDate=2026-07-01&endDate=2026-07-02` returns one day |
+| `sort` | Column(s) to sort by, followed by `asc` or `desc`, separated by comma, e.g. `air_temperature desc,timestamp_cet asc`. Default: `timestamp_cet asc` for the weather data, `timestamp_cet desc` for the air quality data |
+| `limit` | Number of rows to return (default `500`, maximum `1000`) |
+| `offset` | Number of rows to skip, for pagination (compare with `total_count` in the response) |
+
+Every value in the response is an object with `value`, `unit` and `status`. Values that were not measured are `null`.
+
+## Weather stations
+
+The City of Zurich (water police, *Wasserschutzpolizei*) operates two weather stations by Tecson at Lake Zurich.
+They measure a new value every **10 minutes**, the data is available since **April 2007**
+([source](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen)).
+
+| Station | Location | Live view |
+|---|---|---|
+| `tiefenbrunnen` | Water police building at Tiefenbrunnen, east shore of the lake | [tecson-data.ch](https://www.tecson-data.ch/zurich/tiefenbrunnen/index.php) |
+| `mythenquai` | Harbour Enge at Mythenquai, west shore of the lake | [tecson-data.ch](https://www.tecson-data.ch/zurich/mythenquai/index.php) |
+
+### Measured values
+
+| Value | Unit | Description | Tiefenbrunnen | Mythenquai |
+|---|---|---|:---:|:---:|
+| `timestamp_cet` | | Local time of the measurement (Europe/Zurich), the field `timestamp` of the result is in UTC | ✓ | ✓ |
+| `air_temperature` | °C | Air temperature, measured 2 m above ground | ✓ | ✓ |
+| `water_temperature` | °C | Water temperature, measured 1 m below the surface | ✓ | ✓ |
+| `wind_gust_max_10min` | m/s | Strongest wind gust within the 10 minute interval (× 3.6 = km/h) | ✓ | ✓ |
+| `wind_speed_avg_10min` | m/s | Average wind speed within the 10 minute interval | ✓ | ✓ |
+| `wind_force_avg_10min` | bft | Average wind force on the Beaufort scale (0–12), calculated by the API from `wind_speed_avg_10min` | ✓ | ✓ |
+| `wind_direction` | ° | Direction the wind comes from: 0/360 = north, 90 = east, 180 = south, 270 = west (0 mostly means no wind) | ✓ | ✓ |
+| `windchill` | °C | Felt temperature, combines air temperature and wind speed | ✓ | ✓ |
+| `barometric_pressure_qfe` | hPa | Air pressure at station level (QFE, about 406 m a.s.l.), add about 47 hPa for the pressure at sea level (QNH) | ✓ | ✓ |
+| `precipitation` | mm | Precipitation sum (1 mm = 1 litre per m²) | – | ✓ |
+| `dew_point` | °C | Temperature at which the air would be saturated with water vapour | ✓ | ✓ |
+| `global_radiation` | W/m² | Global (solar) radiation | – | ✓ |
+| `humidity` | % | Relative humidity | ✓ | ✓ |
+| `water_level` | m | Water level of Lake Zurich in metres above sea level | – | ✓ |
+
+According to Open Data Zurich some values of Mythenquai (water temperature, precipitation, water level and global radiation) are missing for a longer period until 2022 because of construction work, and some data is missing from March to May 2023 because of technical problems.
+
+## Air quality stations
+
+The hourly [air quality measurements of the City of Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte) are available since **1983** on `/airquality`.
+The values are updated hourly (about 30 minutes after the full hour).
+
+| Station | Name |
+|---|---|
+| `stampfenbachstrasse` | Stampfenbachstrasse |
+| `schimmelstrasse` | Schimmelstrasse |
+| `rosengartenstrasse` | Rosengartenstrasse |
+| `heubeeribueel` | Heubeeribüel |
+
+### Measured pollutants
+
+All values are hourly means, the timestamp is the start of the hourly interval.
+Not every station measures every pollutant, missing values are `null`.
+
+| Value | Unit | Description |
+|---|---|---|
+| `no2` | µg/m³ | Nitrogen dioxide |
+| `no` | µg/m³ | Nitric oxide |
+| `nox` | ppb | Nitrogen oxides (NO + NO2) |
+| `o3` | µg/m³ | Ozone |
+| `pm10` | µg/m³ | Particulate matter < 10 µm |
+| `pm25` | µg/m³ | Fine particulate matter < 2.5 µm |
+| `co` | mg/m³ | Carbon monoxide (only historic data) |
+| `so2` | µg/m³ | Sulphur dioxide (only historic data) |
+
+The `status` of a value is `validated` (checked, will not change anymore) or `provisional` (not yet validated, may contain outliers, e.g. the values of the current year).
 
 ## Showcases
 
