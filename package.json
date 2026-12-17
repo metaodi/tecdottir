@@ -1,6 +1,6 @@
 {
   "name": "tecdottir",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "description": "API wrapper to get tecson measurements",
   "main": "app.js",
   "scripts": {
