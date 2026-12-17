@@ -200,54 +200,83 @@ function rawValue(req, paramDef) {
     }
 }
 
+// Returns { value, raw, error } for a parameter, `paramPath` is the path of the
+// parameter in the definition (reported in the validation errors)
+function parseParameter(req, paramDef, paramPath) {
+    var schema = parameterSchema(paramDef);
+    var raw = rawValue(req, paramDef);
+    var value;
+    var error;
+
+    try {
+        value = convert(schema, raw);
+        if (typeof value === 'undefined') {
+            value = schema.default;
+        }
+        if (paramDef.required === true && typeof value === 'undefined') {
+            error = { code: 'REQUIRED', message: 'Value is required but was not provided', path: [] };
+        } else if (typeof value !== 'undefined' && !(value instanceof Date) &&
+                   !(schema.allowEmptyValue === true && value === '')) {
+            var schemaErrors = validateSchema(schema, value);
+            if (schemaErrors.length > 0) {
+                error = {
+                    message: 'Value failed JSON Schema validation',
+                    errors: schemaErrors,
+                    path: paramPath
+                };
+            }
+        }
+    } catch (err) {
+        if (!err.code) {
+            throw err;
+        }
+        error = { code: err.code, message: err.message, path: [] };
+    }
+
+    if (error) {
+        error = {
+            code: 'INVALID_REQUEST_PARAMETER',
+            errors: error.errors || [{ code: error.code, message: error.message, path: error.path }],
+            in: paramDef.in,
+            message: `Invalid parameter (${paramDef.name}): ${error.message}`,
+            name: paramDef.name,
+            path: error.path
+        };
+    }
+    return { value: value, raw: raw, error: error };
+}
+
 // Returns { params, errors } for the parameters of an operation
 function parseParameters(req, parameters, schemaPath) {
     var params = {};
     var errors = [];
     parameters.forEach(function (paramDef, idx) {
-        var schema = parameterSchema(paramDef);
-        var raw = rawValue(req, paramDef);
-        var value;
-        var error;
-
-        try {
-            value = convert(schema, raw);
-            if (typeof value === 'undefined') {
-                value = schema.default;
-            }
-            if (paramDef.required === true && typeof value === 'undefined') {
-                error = { code: 'REQUIRED', message: 'Value is required but was not provided', path: [] };
-            } else if (typeof value !== 'undefined' && !(value instanceof Date) &&
-                       !(schema.allowEmptyValue === true && value === '')) {
-                var schemaErrors = validateSchema(schema, value);
-                if (schemaErrors.length > 0) {
-                    error = {
-                        message: 'Value failed JSON Schema validation',
-                        errors: schemaErrors,
-                        path: schemaPath.concat([String(idx)])
-                    };
-                }
-            }
-        } catch (err) {
-            if (!err.code) {
-                throw err;
-            }
-            error = { code: err.code, message: err.message, path: [] };
+        var result = parseParameter(req, paramDef, schemaPath.concat([String(idx)]));
+        if (result.error) {
+            errors.push(result.error);
         }
-
-        if (error) {
-            errors.push({
-                code: 'INVALID_REQUEST_PARAMETER',
-                errors: error.errors || [{ code: error.code, message: error.message, path: error.path }],
-                in: paramDef.in,
-                message: `Invalid parameter (${paramDef.name}): ${error.message}`,
-                name: paramDef.name,
-                path: error.path
-            });
-        }
-        params[paramDef.name] = { value: value, raw: raw, schema: paramDef };
+        params[paramDef.name] = { value: result.value, raw: result.raw, schema: paramDef };
     });
     return { params: params, errors: errors };
+}
+
+// Validates the parameter `name` of the current request again, with the
+// properties of `schema` replacing the ones of the definition. This is used
+// for rules that depend on another parameter (e.g. the allowed sort columns
+// depend on the station). Returns the validation errors (an empty array if valid).
+function revalidate(req, name, schema) {
+    var idx = req.swagger.parameters.findIndex((p) => p.name === name);
+    if (idx === -1) {
+        throw new Error(`Unknown parameter: ${name}`);
+    }
+    var original = req.swagger.parameters[idx];
+    var paramDef = Object.assign({}, original, { schema: Object.assign({}, original.schema, schema) });
+    var result = parseParameter(req, paramDef, req.swagger.schemaPath.concat([String(idx)]));
+    return result.error ? [result.error] : [];
+}
+
+function sendValidationErrors(res, errors) {
+    sendJson(res, 400, JSON.stringify({ message: 'Validation errors', errors: errors }));
 }
 
 function sendJson(res, statusCode, body) {
@@ -309,11 +338,17 @@ function router(definition) {
         }, cors(), function (req, res, next) {
             var method = req.method.toLowerCase();
             var operation = pathItem[method];
-            var result = parseParameters(req, parameters[method], ['paths', swaggerPath, method, 'parameters']);
+            var schemaPath = ['paths', swaggerPath, method, 'parameters'];
+            var result = parseParameters(req, parameters[method], schemaPath);
             if (result.errors.length > 0) {
-                return sendJson(res, 400, JSON.stringify({ message: 'Validation errors', errors: result.errors }));
+                return sendValidationErrors(res, result.errors);
             }
-            req.swagger = { params: result.params, operation: operation };
+            req.swagger = {
+                params: result.params,
+                operation: operation,
+                parameters: parameters[method],
+                schemaPath: schemaPath
+            };
             controllers[method][operation.operationId](req, res, next);
         });
     });
@@ -366,5 +401,7 @@ module.exports = {
     load,
     router,
     rawHandler,
-    parseParameters
+    parseParameters,
+    revalidate,
+    sendValidationErrors
 };

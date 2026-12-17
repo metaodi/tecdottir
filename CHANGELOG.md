@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+### Added
+- New endpoints `GET /weather` and `GET /weather/{station}` with the weather measurements (like `/airquality` for the air quality measurements), sorted by `timestamp_cet desc` if no `sort` parameter is given
+- `GET /measurements/{station}` accepts the air quality stations as well and returns their air quality measurements (the weather stations return the same result as before)
+- New parameter `type` for `GET /measurements`: `all` (default), `weather` or `airquality`
+- Every entry of the result has a new field `type` (`weather` or `airquality`)
+
+### Changed
+- **`GET /measurements` returns the measurements of all stations (weather and air quality) by default**, use `?type=weather` for the result of before (only the weather stations). `/measurements/{station}` is not affected
+- The weather controller is moved to `api/controllers/weather.js`, `api/controllers/measurement.js` dispatches by the type of the station
+- The sort columns of `/measurements` are checked against the type of the requested station(s), the error response is the same as for the other validation errors
 
 ## [3.2.0] - 2026-12-15
 ### Changed
