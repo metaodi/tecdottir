@@ -11,6 +11,7 @@ process.env.DATA_DIR = dataDir;
 
 var data = require('../../../api/helpers/data');
 var measurement = require('../../../api/controllers/measurement');
+var weather = require('../../../api/controllers/weather');
 var airquality = require('../../../api/controllers/airquality');
 var server = require('../../../app');
 
@@ -518,9 +519,9 @@ describe('controllers', function() {
             });
         });
 
-        describe('buildQuery', function() {
+        describe('buildQuery (weather)', function() {
             it('should read from the parquet file of the station', function() {
-                var q = measurement.buildQuery('mythenquai', '2022-06-22', '2022-06-23', 'air_temperature desc', 10, 0);
+                var q = weather.buildQuery('mythenquai', '2022-06-22', '2022-06-23', 'air_temperature desc', 10, 0);
                 var file = data.stationFile('mythenquai');
                 var table = `(SELECT 'mythenquai' AS station, * FROM read_parquet('${file}'))`;
                 q.query.should.equal(
@@ -537,7 +538,7 @@ describe('controllers', function() {
             });
 
             it('should read from the parquet files of all stations without a station', function() {
-                var q = measurement.buildQuery(null, null, null, 'air_temperature desc', 10, 0);
+                var q = weather.buildQuery(null, null, null, 'air_temperature desc', 10, 0);
                 var table = '(' + Object.keys(data.SOURCES).map((s) =>
                     `SELECT '${s}' AS station, * FROM read_parquet('${data.stationFile(s)}')`
                 ).join(' UNION ALL ') + ')';
@@ -551,8 +552,320 @@ describe('controllers', function() {
 
             it('should reject unknown stations', function() {
                 (function() {
-                    measurement.buildQuery('mythenquai; DROP', null, null, 'timestamp_cet asc', 10, 0);
+                    weather.buildQuery('mythenquai; DROP', null, null, 'timestamp_cet asc', 10, 0);
                 }).should.throw(/Unknown station/);
+            });
+        });
+
+        describe('GET /measurements/{station} (air quality station)', function() {
+
+            it('should return the air quality measurements', function(done) {
+                request(server)
+                  .get('/measurements/stampfenbachstrasse')
+                  .expect('Content-Type', /json/)
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.total_count.should.equal(3);
+                    // default sort order of /measurements: timestamp_cet asc
+                    res.body.result.map((r) => r.timestamp).should.eql([
+                        '2025-12-31T22:00:00.000Z', '2025-12-31T23:00:00.000Z', '2026-01-01T00:00:00.000Z'
+                    ]);
+                    var result = res.body.result[1];
+                    result.station.should.equal('stampfenbachstrasse');
+                    result.type.should.equal('airquality');
+                    Object.keys(result.values).should.eql(['timestamp_cet', 'co', 'no', 'no2', 'nox', 'o3', 'pm10', 'pm25', 'so2']);
+                    result.values.no2.should.eql({ value: 20.5, unit: 'µg/m³', status: 'provisional' });
+
+                    done();
+                  });
+            });
+
+            it('should return the same entries as /airquality/{station}', function(done) {
+                request(server)
+                  .get('/measurements/stampfenbachstrasse')
+                  .query({ sort: 'timestamp_cet desc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    request(server)
+                      .get('/airquality/stampfenbachstrasse')
+                      .expect(200)
+                      .end(function(err2, res2) {
+                        should.not.exist(err2);
+                        res.body.should.eql(res2.body);
+                        done();
+                      });
+                  });
+            });
+
+            it('should sort by a pollutant', function(done) {
+                request(server)
+                  .get('/measurements/stampfenbachstrasse')
+                  .query({ sort: 'no2 desc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.result.map((r) => r.values.no2.value).should.eql([22, 20.5, 18]);
+                    done();
+                  });
+            });
+
+            [
+                ['a weather column for an air quality station', 'stampfenbachstrasse', 'air_temperature desc'],
+                ['a pollutant for a weather station', 'mythenquai', 'pm10 desc'],
+                ['station for a single station', 'stampfenbachstrasse', 'station asc']
+            ].forEach(function([title, station, sort]) {
+                it(`should reject ${title} as sort column`, function(done) {
+                    var spy = Sinon.spy(data, 'query');
+
+                    request(server)
+                      .get(`/measurements/${station}`)
+                      .query({ sort: sort })
+                      .expect('Content-Type', /json/)
+                      .expect(400)
+                      .end(function(err, res) {
+                        should.not.exist(err);
+
+                        res.body.message.should.equal('Validation errors');
+                        res.body.errors.length.should.equal(1);
+                        res.body.errors[0].code.should.equal('INVALID_REQUEST_PARAMETER');
+                        res.body.errors[0].name.should.equal('sort');
+                        res.body.errors[0].path.should.eql(['paths', '/measurements/{station}', 'get', 'parameters', '3']);
+                        res.body.errors[0].errors[0].code.should.equal('PATTERN');
+                        spy.called.should.be.false();
+
+                        done();
+                      });
+                });
+            });
+
+            it('should report the pattern of the type of the station', function(done) {
+                request(server)
+                  .get('/measurements/mythenquai')
+                  .query({ sort: 'pm10 desc' })
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.errors[0].errors[0].message.should.equal(
+                        'String does not match pattern ^((timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level) ?(asc|desc)?,?)*$: pm10 desc'
+                    );
+                    done();
+                  });
+            });
+
+            it('should return type = weather for a weather station', function(done) {
+                request(server)
+                  .get('/measurements/tiefenbrunnen')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.result.every((r) => r.type === 'weather').should.be.true();
+                    done();
+                  });
+            });
+        });
+
+        describe('GET /measurements?type=...', function() {
+
+            it('should only return the weather stations by default', function(done) {
+                request(server)
+                  .get('/measurements')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.total_count.should.equal(6);
+                    res.body.result.every((r) => r.type === 'weather').should.be.true();
+                    done();
+                  });
+            });
+
+            it('should return the air quality stations with type=airquality', function(done) {
+                request(server)
+                  .get('/measurements')
+                  .query({ type: 'airquality' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.total_count.should.equal(5);
+                    res.body.result.every((r) => r.type === 'airquality').should.be.true();
+                    // default sort order of /measurements: timestamp_cet asc
+                    res.body.result[0].station.should.equal('heubeeribueel');
+                    done();
+                  });
+            });
+
+            it('should return all stations with type=all', function(done) {
+                request(server)
+                  .get('/measurements')
+                  .query({ type: 'all', sort: 'timestamp_cet desc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.total_count.should.equal(11);
+                    res.body.result.map((r) => `${r.type}:${r.station}`).should.eql([
+                        'airquality:stampfenbachstrasse',
+                        'airquality:schimmelstrasse',
+                        'airquality:stampfenbachstrasse',
+                        'airquality:stampfenbachstrasse',
+                        'airquality:heubeeribueel',
+                        'weather:tiefenbrunnen',
+                        'weather:tiefenbrunnen',
+                        'weather:tiefenbrunnen',
+                        'weather:mythenquai',
+                        'weather:mythenquai',
+                        'weather:mythenquai'
+                    ]);
+                    // only the values of the type of the station
+                    Object.keys(res.body.result[0].values).should.eql(['timestamp_cet', 'co', 'no', 'no2', 'nox', 'o3', 'pm10', 'pm25', 'so2']);
+                    Object.keys(res.body.result[5].values).length.should.equal(14);
+                    should.not.exist(res.body.result[5].values.no2);
+                    res.body.result[5].values.air_temperature.unit.should.equal('°C');
+
+                    done();
+                  });
+            });
+
+            it('should accept the columns of both types as sort columns with type=all', function(done) {
+                request(server)
+                  .get('/measurements')
+                  .query({ type: 'all', sort: 'no2 desc,air_temperature desc', limit: 2 })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.result.map((r) => r.values.no2.value).should.eql([40, 22]);
+                    done();
+                  });
+            });
+
+            [
+                [{ sort: 'pm10 desc' }, 'sort', 'PATTERN'],
+                [{ type: 'airquality', sort: 'air_temperature desc' }, 'sort', 'PATTERN'],
+                [{ type: 'pollen' }, 'type', 'ENUM_MISMATCH']
+            ].forEach(function([query, name, code]) {
+                it(`should reject ${JSON.stringify(query)}`, function(done) {
+                    request(server)
+                      .get('/measurements')
+                      .query(query)
+                      .expect(400)
+                      .end(function(err, res) {
+                        should.not.exist(err);
+                        res.body.errors.length.should.equal(1);
+                        res.body.errors[0].name.should.equal(name);
+                        res.body.errors[0].errors[0].code.should.equal(code);
+                        done();
+                      });
+                });
+            });
+        });
+
+        describe('buildQuery (all types)', function() {
+            it('should combine the weather and air quality data', function() {
+                var q = measurement.buildQuery(null, null, null, 'timestamp_cet desc', 10, 0);
+                q.query.should.equal(
+                    `SELECT * FROM (SELECT * FROM ${weather.stationTable(null)} UNION ALL BY NAME SELECT * FROM ${data.airqualitySource(null)})` +
+                    ' WHERE 1 = 1 ORDER BY timestamp_cet desc, station asc LIMIT $1 OFFSET $2'
+                );
+            });
+        });
+    });
+
+    describe('weather', function() {
+        afterEach(function () {
+            Sinon.restore();
+        });
+
+        describe('GET /weather/{station}', function() {
+
+            it('should return the weather measurements, latest first', function(done) {
+                request(server)
+                  .get('/weather/mythenquai')
+                  .expect('Content-Type', /json/)
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    res.body.ok.should.equal(true);
+                    res.body.total_count.should.equal(3);
+                    // default sort order: timestamp_cet desc
+                    res.body.result.map((r) => r.timestamp).should.eql([
+                        '2017-03-30T22:20:00.000Z', '2017-03-30T22:10:00.000Z', '2017-03-30T22:00:00.000Z'
+                    ]);
+                    res.body.result[0].station.should.equal('mythenquai');
+                    res.body.result[0].type.should.equal('weather');
+                    Object.keys(res.body.result[0].values).length.should.equal(14);
+
+                    done();
+                  });
+            });
+
+            it('should return the same entries as /measurements/{station}', function(done) {
+                request(server)
+                  .get('/weather/tiefenbrunnen')
+                  .query({ sort: 'timestamp_cet asc' })
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    request(server)
+                      .get('/measurements/tiefenbrunnen')
+                      .expect(200)
+                      .end(function(err2, res2) {
+                        should.not.exist(err2);
+                        res.body.should.eql(res2.body);
+                        done();
+                      });
+                  });
+            });
+
+            it('should reject an air quality station', function(done) {
+                request(server)
+                  .get('/weather/stampfenbachstrasse')
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.errors[0].name.should.equal('station');
+                    res.body.errors[0].errors[0].code.should.equal('ENUM_MISMATCH');
+                    done();
+                  });
+            });
+
+            it('should reject a pollutant as sort column', function(done) {
+                request(server)
+                  .get('/weather/mythenquai')
+                  .query({ sort: 'no2 desc' })
+                  .expect(400)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.errors[0].name.should.equal('sort');
+                    res.body.errors[0].errors[0].code.should.equal('PATTERN');
+                    done();
+                  });
+            });
+        });
+
+        describe('GET /weather (all stations)', function() {
+
+            it('should return the measurements of all weather stations', function(done) {
+                var spy = Sinon.spy(data, 'query');
+
+                request(server)
+                  .get('/weather')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+
+                    var [query] = spy.getCall(0).args;
+                    query.should.match(/ORDER BY timestamp_cet desc, station asc LIMIT \$1 OFFSET \$2$/);
+                    res.body.total_count.should.equal(6);
+                    res.body.result.every((r) => r.type === 'weather').should.be.true();
+                    res.body.result[0].station.should.equal('tiefenbrunnen');
+
+                    done();
+                  });
             });
         });
     });

@@ -37,6 +37,28 @@ describe('API definition (air quality)', function() {
     });
 });
 
+describe('API definition (stations)', function() {
+    var definition = swagger.load();
+    var stationEnum = (path) => definition.paths[path].get.parameters[0].schema.enum;
+
+    it('declares the weather stations', function() {
+        stationEnum('/weather/{station}').slice().sort().should.eql(Object.keys(data.SOURCES).sort());
+    });
+
+    it('declares all stations for /measurements/{station}', function() {
+        stationEnum('/measurements/{station}').slice().sort().should.eql(
+            Object.keys(data.SOURCES).concat(Object.keys(data.AIRQUALITY_STATIONS)).sort()
+        );
+    });
+
+    it('declares a sort pattern for every type on /measurements', function() {
+        ['/measurements', '/measurements/{station}'].forEach(function(path) {
+            var sort = definition.paths[path].get.parameters.find((p) => p.name === 'sort');
+            Object.keys(sort['x-pattern-by-type']).should.eql(['weather', 'airquality']);
+        });
+    });
+});
+
 describe('API definition (version)', function() {
     it('uses the version of package.json', function() {
         swagger.load().info.version.should.equal(require('../../../package.json').version);

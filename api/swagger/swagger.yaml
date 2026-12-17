@@ -6,7 +6,7 @@ info:
   description: |
     Weather and air quality data of the city of Zurich as JSON, based on [Open Data Zurich](https://data.stadt-zuerich.ch).
 
-    ### Weather (`/measurements`)
+    ### Weather (`/weather`)
     Measurements of the two weather stations of the Zurich water police, a new value every **10 minutes since 2007**
     (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen)):
 
@@ -25,16 +25,22 @@ info:
     (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte)).
     See the schema `AirqualityMeasurement` below.
 
+    ### All measurements (`/measurements`)
+    `/measurements/{station}` returns the measurements of any station (weather or air quality, see `/stations`).
+    `/measurements` returns the weather measurements of all weather stations, use `type=airquality` for the air quality measurements
+    or `type=all` for both. Every entry has a field `type` (`weather` or `airquality`) that tells which values it contains.
+
     ### Usage
     * `startDate` and `endDate` filter by local date (Europe/Zurich), `endDate` is exclusive: `startDate=2026-07-01&endDate=2026-07-02` returns the values of July 1.
     * At most 1000 rows are returned per request, use `limit` and `offset` to page through the result (`total_count` is the number of matching rows).
-    * Without `sort` the weather data is sorted by `timestamp_cet asc` (oldest first), the air quality data by `timestamp_cet desc`.
+    * Without `sort` the result of `/measurements` is sorted by `timestamp_cet asc` (oldest first), the result of `/weather` and `/airquality` by `timestamp_cet desc` (latest first).
     * Values that were not measured (e.g. sensor not available or broken) are `null`.
 
     Examples:
-    * Latest values of Mythenquai: [`/measurements/mythenquai?sort=timestamp_cet desc&limit=1`](/measurements/mythenquai?sort=timestamp_cet%20desc&limit=1)
-    * Water level in July 2026: [`/measurements/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level desc&limit=10`](/measurements/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level%20desc&limit=10)
+    * Latest values of Mythenquai: [`/weather/mythenquai?limit=1`](/weather/mythenquai?limit=1)
+    * Water level in July 2026: [`/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level desc&limit=10`](/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level%20desc&limit=10)
     * Latest values of all air quality stations: [`/airquality?limit=4`](/airquality?limit=4)
+    * Latest values of all stations: [`/measurements?type=all&sort=timestamp_cet desc&limit=6`](/measurements?type=all&sort=timestamp_cet%20desc&limit=6)
 
     The source code is on [GitHub](https://github.com/metaodi/tecdottir).
   license:
@@ -46,6 +52,9 @@ servers:
 tags:
   -
     name: measurements
+    description: "Weather and air quality data of all stations"
+  -
+    name: weather
     description: "Weather data of the stations Tiefenbrunnen and Mythenquai, every 10 minutes since 2007 (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen))"
   -
     name: airquality
@@ -56,8 +65,97 @@ paths:
     get:
       tags:
         - measurements
-      description: Returns the weather measurements of both stations (`tiefenbrunnen` and `mythenquai`), one entry per station and 10 minute interval.
+      description: "Returns the measurements of all stations of the given `type`: by default the weather measurements of both weather stations (one entry per station and 10 minute interval, like `/weather`), with `type=airquality` the air quality measurements (like `/airquality`), with `type=all` both. Every entry has a field `type` (`weather` or `airquality`), the `values` depend on it. Without `sort` the result is sorted by `timestamp_cet asc` (oldest first)."
       operationId: allMeasurements
+      parameters:
+        - name: type
+          in: query
+          description: "The type of the stations: `weather` (default), `airquality` or `all`"
+          required: false
+          schema:
+            type: string
+            enum: ["weather", "airquality", "all"]
+            default: "weather"
+        - $ref: "#/components/parameters/startDate"
+        - $ref: "#/components/parameters/endDate"
+        - name: sort
+          in: query
+          description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`. Only the columns of the requested `type` are allowed (for `type=all` the columns of both types). If `station` is not one of them, the result is additionally sorted by `station asc`"
+          required: false
+          # the allowed sort columns depend on `type` (checked in api/controllers/measurement.js)
+          x-pattern-by-type:
+            weather: &weatherSortAll '^((station|timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level) ?(asc|desc)?,?)*$'
+            airquality: &airqualitySortAll '^((station|timestamp_cet|timestamp_utc|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+          schema:
+            type: string
+            default: "timestamp_cet desc"
+            pattern: '^((station|timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnyMeasurementApiResponse"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /measurements/{station}:
+    x-swagger-router-controller: measurement
+    get:
+      tags:
+        - measurements
+      description: "Returns the measurements of one station: for a weather station (`tiefenbrunnen` or `mythenquai`) the weather measurements, one entry per 10 minute interval (like `/weather/{station}`), for an air quality station the hourly air quality measurements (like `/airquality/{station}`). Without `sort` the result is sorted by `timestamp_cet asc` (oldest first)."
+      operationId: measurements
+      parameters:
+        - name: station
+          in: path
+          description: "The station, see `/stations`: a weather station (`tiefenbrunnen` or `mythenquai`) or an air quality station (`stampfenbachstrasse`, `schimmelstrasse`, `rosengartenstrasse` or `heubeeribueel`)"
+          required: true
+          schema:
+            type: string
+            enum: ["tiefenbrunnen", "mythenquai", "stampfenbachstrasse", "schimmelstrasse", "rosengartenstrasse", "heubeeribueel"]
+        - $ref: "#/components/parameters/startDate"
+        - $ref: "#/components/parameters/endDate"
+        - name: sort
+          in: query
+          description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`. Only the columns of the type of the station are allowed."
+          required: false
+          # the allowed sort columns depend on the station (checked in api/controllers/measurement.js)
+          x-pattern-by-type:
+            weather: &weatherSort '^((timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level) ?(asc|desc)?,?)*$'
+            airquality: &airqualitySort '^((timestamp_cet|timestamp_utc|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+          schema:
+            type: string
+            default: "timestamp_cet desc"
+            pattern: '^((timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnyMeasurementApiResponse"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /weather:
+    x-swagger-router-controller: weather
+    get:
+      tags:
+        - weather
+      description: Returns the weather measurements of both stations (`tiefenbrunnen` and `mythenquai`), one entry per station and 10 minute interval.
+      operationId: allWeather
       parameters:
         - $ref: "#/components/parameters/startDate"
         - $ref: "#/components/parameters/endDate"
@@ -68,7 +166,7 @@ paths:
           schema:
             type: string
             default: "timestamp_cet desc"
-            pattern: '^((station|timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level) ?(asc|desc)?,?)*$'
+            pattern: *weatherSortAll
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/offset"
       responses:
@@ -84,13 +182,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /measurements/{station}:
-    x-swagger-router-controller: measurement
+  /weather/{station}:
+    x-swagger-router-controller: weather
     get:
       tags:
-        - measurements
-      description: "Returns the weather measurements of one station, one entry per 10 minute interval. Without `sort` the result is sorted by `timestamp_cet asc` (oldest first)."
-      operationId: measurements
+        - weather
+      description: "Returns the weather measurements of one station, one entry per 10 minute interval."
+      operationId: weather
       parameters:
         - name: station
           in: path
@@ -108,7 +206,7 @@ paths:
           schema:
             type: string
             default: "timestamp_cet desc"
-            pattern: '^((timestamp_cet|timestamp_utc|air_temperature|water_temperature|wind_gust_max_10min|wind_speed_avg_10min|wind_force_avg_10min|wind_direction|windchill|barometric_pressure_qfe|precipitation|dew_point|global_radiation|humidity|water_level) ?(asc|desc)?,?)*$'
+            pattern: *weatherSort
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/offset"
       responses:
@@ -141,7 +239,7 @@ paths:
           schema:
             type: string
             default: "timestamp_cet desc"
-            pattern: '^((station|timestamp_cet|timestamp_utc|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+            pattern: *airqualitySortAll
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/offset"
       responses:
@@ -181,7 +279,7 @@ paths:
           schema:
             type: string
             default: "timestamp_cet desc"
-            pattern: '^((timestamp_cet|timestamp_utc|co|no|no2|nox|o3|pm10|pm25|so2) ?(asc|desc)?,?)*$'
+            pattern: *airqualitySort
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/offset"
       responses:
@@ -202,8 +300,9 @@ paths:
     get:
       tags:
         - measurements
+        - weather
         - airquality
-      description: "Returns the available stations: weather stations (`/measurements`) and air quality stations (`/airquality`)"
+      description: "Returns the available stations: weather stations (`/weather`) and air quality stations (`/airquality`), the measurements of every station are available on `/measurements/{station}` as well"
       operationId: stations
       parameters:
         - name: type
@@ -268,6 +367,7 @@ components:
     MeasurementResponse:
       required:
         - station
+        - type
         - timestamp
         - values
       properties:
@@ -275,6 +375,10 @@ components:
              type: string
              description: The station of the measurement
              enum: ["tiefenbrunnen", "mythenquai"]
+         type:
+             type: string
+             description: The type of the station
+             enum: ["weather"]
          timestamp:
            type: string
            format: date-time
@@ -529,6 +633,7 @@ components:
     AirqualityResponse:
       required:
         - station
+        - type
         - timestamp
         - values
       properties:
@@ -536,6 +641,10 @@ components:
              type: string
              description: The station of the measurement
              enum: ["stampfenbachstrasse", "schimmelstrasse", "rosengartenstrasse", "heubeeribueel"]
+         type:
+             type: string
+             description: The type of the station
+             enum: ["airquality"]
          timestamp:
            type: string
            format: date-time
@@ -624,6 +733,34 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AirqualityResponse"
+    AnyMeasurementApiResponse:
+      required:
+        - ok
+        - total_count
+        - row_count
+        - result
+      properties:
+        ok:
+          type: boolean
+          description: "`true` if the request was successful"
+        total_count:
+            type: integer
+            description: Number of rows matching the filter (independent of `limit` and `offset`)
+        row_count:
+            type: integer
+            description: Number of rows in this response
+        result:
+          type: array
+          items:
+            description: "Weather (`type` = `weather`) or air quality (`type` = `airquality`) measurement"
+            oneOf:
+              - $ref: "#/components/schemas/MeasurementResponse"
+              - $ref: "#/components/schemas/AirqualityResponse"
+            discriminator:
+              propertyName: type
+              mapping:
+                weather: "#/components/schemas/MeasurementResponse"
+                airquality: "#/components/schemas/AirqualityResponse"
     StationApiResponse:
       required:
         - ok
@@ -643,13 +780,13 @@ components:
       properties:
         slug:
           type: string
-          description: "Identifier of the station, used in the path of `/measurements/{station}` or `/airquality/{station}`"
+          description: "Identifier of the station, used in the path of `/measurements/{station}` and `/weather/{station}` or `/airquality/{station}`"
         title:
           type: string
           description: Name of the station
         type:
           type: string
-          description: "`weather` (see `/measurements`) or `airquality` (see `/airquality`)"
+          description: "`weather` (see `/weather`) or `airquality` (see `/airquality`)"
           enum: [weather, airquality]
     ErrorResponse:
       required:

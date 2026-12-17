@@ -9,7 +9,7 @@ tecdottir is a REST API for the **weather data of Lake Zurich** and the **air qu
 * OpenAPI definition: https://tecdottir.metaodi.ch/swagger
 
 ```bash
-curl "https://tecdottir.metaodi.ch/measurements/mythenquai?sort=timestamp_cet%20desc&limit=1"
+curl "https://tecdottir.metaodi.ch/weather/mythenquai?limit=1"
 ```
 
 ```json
@@ -20,6 +20,7 @@ curl "https://tecdottir.metaodi.ch/measurements/mythenquai?sort=timestamp_cet%20
   "result": [
     {
       "station": "mythenquai",
+      "type": "weather",
       "timestamp": "2026-12-15T09:10:00.000Z",
       "values": {
         "timestamp_cet": { "value": "2026-12-15T10:10:00+01:00", "unit": "", "status": "ok" },
@@ -37,11 +38,16 @@ curl "https://tecdottir.metaodi.ch/measurements/mythenquai?sort=timestamp_cet%20
 
 | Endpoint | Description |
 |---|---|
-| `GET /measurements` | Weather data of both stations |
-| `GET /measurements/{station}` | Weather data of one station (`tiefenbrunnen` or `mythenquai`) |
+| `GET /weather` | Weather data of both weather stations |
+| `GET /weather/{station}` | Weather data of one station (`tiefenbrunnen` or `mythenquai`) |
 | `GET /airquality` | Air quality data of all stations |
 | `GET /airquality/{station}` | Air quality data of one station |
 | `GET /stations` | List of all stations (filter with `?type=weather` or `?type=airquality`) |
+| `GET /measurements` | Weather data of both weather stations (like `/weather`), with `?type=airquality` the air quality data, with `?type=all` both |
+| `GET /measurements/{station}` | Data of any station: weather data for a weather station, air quality data for an air quality station |
+
+Every entry of the result has a field `type` (`weather` or `airquality`) that tells which values it contains.
+`/measurements` and `/measurements/{station}` sort the result by `timestamp_cet asc` (oldest first) if no `sort` parameter is given, as in the first versions of the API.
 
 All measurement endpoints support these query parameters:
 
@@ -49,7 +55,7 @@ All measurement endpoints support these query parameters:
 |---|---|
 | `startDate` | Only values from this date on (`YYYY-MM-DD`, inclusive, local time Europe/Zurich) |
 | `endDate` | Only values before this date (`YYYY-MM-DD`, exclusive), e.g. `startDate=2026-07-01&endDate=2026-07-02` returns one day |
-| `sort` | Column(s) to sort by, followed by `asc` or `desc`, separated by comma, e.g. `air_temperature desc,timestamp_cet asc`. Default: `timestamp_cet asc` for the weather data, `timestamp_cet desc` for the air quality data |
+| `sort` | Column(s) to sort by, followed by `asc` or `desc`, separated by comma, e.g. `air_temperature desc,timestamp_cet asc`. Only the columns of the type of the station are allowed. Default: `timestamp_cet desc` for `/weather` and `/airquality`, `timestamp_cet asc` for `/measurements` |
 | `limit` | Number of rows to return (default `500`, maximum `1000`) |
 | `offset` | Number of rows to skip, for pagination (compare with `total_count` in the response) |
 
@@ -58,7 +64,7 @@ Every value in the response is an object with `value`, `unit` and `status`. Valu
 ## Weather stations
 
 The City of Zurich (water police, *Wasserschutzpolizei*) operates two weather stations by Tecson at Lake Zurich.
-They measure a new value every **10 minutes**, the data is available since **April 2007**
+They measure a new value every **10 minutes**, the data is available since **April 2007** on `/weather`
 ([source](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen)).
 
 | Station | Location | Live view |

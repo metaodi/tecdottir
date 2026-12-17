@@ -90,6 +90,7 @@ async function run(params, buildFn, toValues, legacySort) {
         var container = _.map(rows, function(row) {
             return {
                 'station': row['station'],
+                'type': data.stationType(row['station']),
                 'timestamp': row['timestamp_utc'],
                 'values': toValues(row)
             };

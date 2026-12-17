@@ -124,6 +124,17 @@ function airqualitySource(station) {
     return `(SELECT * FROM ${table} WHERE station = ${sqlString(station)})`;
 }
 
+// `weather` or `airquality` for a known station, otherwise undefined
+function stationType(station) {
+    if (Object.prototype.hasOwnProperty.call(SOURCES, station)) {
+        return 'weather';
+    }
+    if (Object.prototype.hasOwnProperty.call(AIRQUALITY_STATIONS, station)) {
+        return 'airquality';
+    }
+    return undefined;
+}
+
 function instance() {
     if (!instancePromise) {
         instancePromise = DuckDBInstance.create(':memory:', {
@@ -316,6 +327,7 @@ module.exports = {
     POLLUTANTS,
     source,
     airqualitySource,
+    stationType,
     sqlString,
     stationFile,
     airqualityFile,
