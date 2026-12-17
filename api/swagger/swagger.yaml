@@ -27,8 +27,8 @@ info:
 
     ### All measurements (`/measurements`)
     `/measurements/{station}` returns the measurements of any station (weather or air quality, see `/stations`).
-    `/measurements` returns the weather measurements of all weather stations, use `type=airquality` for the air quality measurements
-    or `type=all` for both. Every entry has a field `type` (`weather` or `airquality`) that tells which values it contains.
+    `/measurements` returns the measurements of all stations (weather and air quality), use `type=weather` or `type=airquality`
+    to only get one type. Every entry has a field `type` (`weather` or `airquality`) that tells which values it contains.
 
     ### Usage
     * `startDate` and `endDate` filter by local date (Europe/Zurich), `endDate` is exclusive: `startDate=2026-07-01&endDate=2026-07-02` returns the values of July 1.
@@ -40,7 +40,7 @@ info:
     * Latest values of Mythenquai: [`/weather/mythenquai?limit=1`](/weather/mythenquai?limit=1)
     * Water level in July 2026: [`/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level desc&limit=10`](/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level%20desc&limit=10)
     * Latest values of all air quality stations: [`/airquality?limit=4`](/airquality?limit=4)
-    * Latest values of all stations: [`/measurements?type=all&sort=timestamp_cet desc&limit=6`](/measurements?type=all&sort=timestamp_cet%20desc&limit=6)
+    * Latest values of all stations: [`/measurements?sort=timestamp_cet desc&limit=6`](/measurements?sort=timestamp_cet%20desc&limit=6)
 
     The source code is on [GitHub](https://github.com/metaodi/tecdottir).
   license:
@@ -65,22 +65,22 @@ paths:
     get:
       tags:
         - measurements
-      description: "Returns the measurements of all stations of the given `type`: by default the weather measurements of both weather stations (one entry per station and 10 minute interval, like `/weather`), with `type=airquality` the air quality measurements (like `/airquality`), with `type=all` both. Every entry has a field `type` (`weather` or `airquality`), the `values` depend on it. Without `sort` the result is sorted by `timestamp_cet asc` (oldest first)."
+      description: "Returns the measurements of all stations of the given `type`: by default (`type=all`) the measurements of all weather and air quality stations, with `type=weather` the weather measurements (one entry per station and 10 minute interval, like `/weather`), with `type=airquality` the hourly air quality measurements (like `/airquality`). Every entry has a field `type` (`weather` or `airquality`), the `values` depend on it. Without `sort` the result is sorted by `timestamp_cet asc` (oldest first)."
       operationId: allMeasurements
       parameters:
         - name: type
           in: query
-          description: "The type of the stations: `weather` (default), `airquality` or `all`"
+          description: "The type of the stations: `all` (default), `weather` or `airquality`"
           required: false
           schema:
             type: string
-            enum: ["weather", "airquality", "all"]
-            default: "weather"
+            enum: ["all", "weather", "airquality"]
+            default: "all"
         - $ref: "#/components/parameters/startDate"
         - $ref: "#/components/parameters/endDate"
         - name: sort
           in: query
-          description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`. Only the columns of the requested `type` are allowed (for `type=all` the columns of both types). If `station` is not one of them, the result is additionally sorted by `station asc`"
+          description: "Column(s) to sort by (followed by asc/desc), provide multiple columns separated by comma `,`. Only the columns of the requested `type` are allowed (for `type=all`, the default, the columns of both types). If `station` is not one of them, the result is additionally sorted by `station asc`"
           required: false
           # the allowed sort columns depend on `type` (checked in api/controllers/measurement.js)
           x-pattern-by-type:

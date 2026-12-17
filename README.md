@@ -43,7 +43,7 @@ curl "https://tecdottir.metaodi.ch/weather/mythenquai?limit=1"
 | `GET /airquality` | Air quality data of all stations |
 | `GET /airquality/{station}` | Air quality data of one station |
 | `GET /stations` | List of all stations (filter with `?type=weather` or `?type=airquality`) |
-| `GET /measurements` | Weather data of both weather stations (like `/weather`), with `?type=airquality` the air quality data, with `?type=all` both |
+| `GET /measurements` | Data of all stations (weather and air quality), only one type with `?type=weather` or `?type=airquality` |
 | `GET /measurements/{station}` | Data of any station: weather data for a weather station, air quality data for an air quality station |
 
 Every entry of the result has a field `type` (`weather` or `airquality`) that tells which values it contains.

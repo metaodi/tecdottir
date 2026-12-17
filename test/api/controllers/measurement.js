@@ -390,11 +390,12 @@ describe('controllers', function() {
             });
         });
 
-        describe('GET /measurements (all stations)', function() {
+        describe('GET /measurements?type=weather', function() {
 
             it('should return the measurements of all stations', function(done) {
                 request(server)
                   .get('/measurements')
+                  .query({ type: 'weather' })
                   .set('Accept', 'application/json')
                   .expect('Content-Type', /json/)
                   .expect(200)
@@ -427,7 +428,7 @@ describe('controllers', function() {
 
                 request(server)
                   .get('/measurements')
-                  .query({ sort: 'timestamp_cet desc' })
+                  .query({ type: 'weather', sort: 'timestamp_cet desc' })
                   .expect(200)
                   .end(function(err, res) {
                     should.not.exist(err);
@@ -447,7 +448,7 @@ describe('controllers', function() {
 
                 request(server)
                   .get('/measurements')
-                  .query({ sort: 'station desc,timestamp_cet asc' })
+                  .query({ type: 'weather', sort: 'station desc,timestamp_cet asc' })
                   .expect(200)
                   .end(function(err, res) {
                     should.not.exist(err);
@@ -466,7 +467,7 @@ describe('controllers', function() {
             it('should filter and paginate over all stations', function(done) {
                 request(server)
                   .get('/measurements')
-                  .query({ startDate: '2017-03-31', endDate: '2022-04-01', limit: 2, offset: 2 })
+                  .query({ type: 'weather', startDate: '2017-03-31', endDate: '2022-04-01', limit: 2, offset: 2 })
                   .expect(200)
                   .end(function(err, res) {
                     should.not.exist(err);
@@ -488,7 +489,7 @@ describe('controllers', function() {
 
                 request(server)
                   .get('/measurements')
-                  .query({ startDate: 'yesterday', limit: 5000 })
+                  .query({ type: 'weather', startDate: 'yesterday', limit: 5000 })
                   .expect(400)
                   .end(function(err, res) {
                     should.not.exist(err);
@@ -670,9 +671,26 @@ describe('controllers', function() {
 
         describe('GET /measurements?type=...', function() {
 
-            it('should only return the weather stations by default', function(done) {
+            it('should return all stations by default', function(done) {
                 request(server)
                   .get('/measurements')
+                  .expect(200)
+                  .end(function(err, res) {
+                    should.not.exist(err);
+                    res.body.total_count.should.equal(11);
+                    // default sort order of /measurements: timestamp_cet asc
+                    res.body.result.map((r) => `${r.type}:${r.station}`).slice(0, 4).should.eql([
+                        'weather:mythenquai', 'weather:mythenquai', 'weather:mythenquai', 'weather:tiefenbrunnen'
+                    ]);
+                    res.body.result[10].station.should.equal('stampfenbachstrasse');
+                    done();
+                  });
+            });
+
+            it('should only return the weather stations with type=weather', function(done) {
+                request(server)
+                  .get('/measurements')
+                  .query({ type: 'weather' })
                   .expect(200)
                   .end(function(err, res) {
                     should.not.exist(err);
@@ -743,7 +761,8 @@ describe('controllers', function() {
             });
 
             [
-                [{ sort: 'pm10 desc' }, 'sort', 'PATTERN'],
+                [{ type: 'weather', sort: 'pm10 desc' }, 'sort', 'PATTERN'],
+                [{ sort: 'station asc; DROP' }, 'sort', 'PATTERN'],
                 [{ type: 'airquality', sort: 'air_temperature desc' }, 'sort', 'PATTERN'],
                 [{ type: 'pollen' }, 'type', 'ENUM_MISMATCH']
             ].forEach(function([query, name, code]) {
