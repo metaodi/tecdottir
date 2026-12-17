@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+
+## [4.0.0] - 2026-12-17
 ### Added
 - New endpoints `GET /weather` and `GET /weather/{station}` with the weather measurements (like `/airquality` for the air quality measurements), sorted by `timestamp_cet desc` if no `sort` parameter is given
 - `GET /measurements/{station}` accepts the air quality stations as well and returns their air quality measurements (the weather stations return the same result as before)
@@ -167,7 +169,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `Fixed` for any bug fixes.
 - `Security` to invite users to upgrade in case of vulnerabilities.
 
-[Unreleased]: https://github.com/metaodi/tecdottir/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/metaodi/tecdottir/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/metaodi/tecdottir/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/metaodi/tecdottir/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/metaodi/tecdottir/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/metaodi/tecdottir/compare/v2.0.0...v3.0.0
