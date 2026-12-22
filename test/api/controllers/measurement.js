@@ -20,14 +20,25 @@ var fixtures = {
     tiefenbrunnen: './test/api/controllers/tiefenbrunnen-fixture-2022-03-31.json'
 };
 
-// JSON fixture -> raw parquet (like the upstream file) -> normalized parquet
-async function createFixture(station, jsonFile) {
-    var raw = path.join(dataDir, `${station}.raw.parquet`);
+// weather parquet file with the schema of the upstream file
+// (`rows` is an SQL table expression with the columns of the weather data)
+async function createWeatherFile(file, rows) {
+    var casts = Object.entries(data.VALUE_COLUMNS).map(([col, type]) => `CAST(${col} AS ${type}) AS ${col}`);
     await data.query(`COPY (
-        SELECT UNNEST(rows, recursive := true) FROM read_json('${path.resolve(jsonFile)}')
-    ) TO '${raw}' (FORMAT parquet)`);
-    await data.normalize(raw, data.stationFile(station));
-    fs.rmSync(raw);
+        SELECT CAST(timestamp_utc AS TIMESTAMPTZ) AS timestamp_utc,
+            CAST(timestamp_cet AS TIMESTAMPTZ) AS timestamp_cet,
+            ${casts.join(', ')}
+        FROM ${rows}
+        ORDER BY timestamp_utc
+    ) TO '${file}' (FORMAT parquet)`);
+}
+
+// JSON fixture -> parquet like the upstream file
+async function createFixture(station, jsonFile) {
+    await createWeatherFile(
+        data.stationFile(station),
+        `(SELECT UNNEST(rows, recursive := true) FROM read_json('${path.resolve(jsonFile)}'))`
+    );
 }
 
 // raw air quality file in long format, like the upstream file
@@ -890,56 +901,32 @@ describe('controllers', function() {
     });
 
     describe('data', function() {
-        it('should normalize empty strings to NULL and sort by timestamp', async function() {
-            var raw = path.join(dataDir, 'raw-strings.parquet');
-            var out = path.join(dataDir, 'normalized.parquet');
-            await data.query(`COPY (
-                SELECT * FROM (VALUES
-                    ('2020-01-01T00:10:00Z'::TIMESTAMPTZ, '2020-01-01T00:10:00Z'::TIMESTAMPTZ, 1.5, '', 1.0, 1.0, 1.0, 10, 1.0, '950.1', '', 1.0, '5', 80.0, '405.9'),
-                    ('2020-01-01T00:00:00Z'::TIMESTAMPTZ, '2020-01-01T00:00:00Z'::TIMESTAMPTZ, 1.4, '4.2', 1.0, 1.0, 1.0, 20, 1.0, '', '0', 1.0, '', 81.0, '')
-                ) t(timestamp_utc, timestamp_cet, air_temperature, water_temperature, wind_gust_max_10min,
-                    wind_speed_avg_10min, wind_force_avg_10min, wind_direction, windchill, barometric_pressure_qfe,
-                    precipitation, dew_point, global_radiation, humidity, water_level)
-            ) TO '${raw}' (FORMAT parquet)`);
-
-            var stats = await data.normalize(raw, out);
-            stats.rowCount.should.equal(2);
-            stats.latest.toISOString().should.equal('2020-01-01T00:10:00.000Z');
-
-            var rows = await data.query(`SELECT * FROM read_parquet('${out}')`);
-            rows[0].timestamp_utc.toISOString().should.equal('2020-01-01T00:00:00.000Z');
-            rows[0].water_temperature.should.equal(4.2);
-            should(rows[0].barometric_pressure_qfe).be.null();
-            should(rows[0].water_level).be.null();
-            should(rows[1].water_temperature).be.null();
-            rows[1].water_level.should.equal(405.9);
-            rows[1].wind_direction.should.equal(10);
+        it('should accept a weather file with the upstream schema', async function() {
+            var file = path.join(dataDir, 'check-ok.parquet');
+            await createWeatherFile(file, `(
+                SELECT * FROM read_parquet('${data.stationFile('mythenquai')}')
+            )`);
+            var stats = await data.checkWeather(file);
+            stats.rowCount.should.equal(3);
+            stats.latest.toISOString().should.equal('2017-03-30T22:20:00.000Z');
         });
 
-        it('should recalculate the wind force in Beaufort from the wind speed', async function() {
-            var raw = path.join(dataDir, 'raw-wind.parquet');
-            var out = path.join(dataDir, 'normalized-wind.parquet');
-            // upstream wind_force_avg_10min contains the speed in m/s (#45), it must be ignored
-            var speeds = [0, 0.2, 0.3, 1.5, 1.6, 3.3, 3.4, 5.4, 5.5, 7.9, 8.0, 10.7, 10.8, 13.8, 13.9, 17.1, 17.2, 20.7, 20.8, 24.4, 24.5, 28.4, 28.5, 32.6, 32.7, 40.0];
-            var expected = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12];
-            var values = speeds.map((v, i) => `('2020-01-01T00:00:00Z'::TIMESTAMPTZ + INTERVAL ${i} MINUTE, ${v.toFixed(1)}::DOUBLE, '${v}')`);
-            values.push(`('2020-01-02T00:00:00Z'::TIMESTAMPTZ, NULL::DOUBLE, '5.0')`);
+        it('should reject a weather file with numeric columns stored as text', async function() {
+            var file = path.join(dataDir, 'check-text.parquet');
             await data.query(`COPY (
-                SELECT ts AS timestamp_utc, ts AS timestamp_cet, NULL AS air_temperature, NULL AS water_temperature,
-                    NULL AS wind_gust_max_10min, speed AS wind_speed_avg_10min, force AS wind_force_avg_10min,
-                    NULL AS wind_direction, NULL AS windchill, NULL AS barometric_pressure_qfe, NULL AS precipitation,
-                    NULL AS dew_point, NULL AS global_radiation, NULL AS humidity, NULL AS water_level
-                FROM (VALUES ${values.join(', ')}) t(ts, speed, force)
-            ) TO '${raw}' (FORMAT parquet)`);
-            await data.normalize(raw, out);
+                SELECT * REPLACE (CAST(water_level AS VARCHAR) AS water_level)
+                FROM read_parquet('${data.stationFile('mythenquai')}')
+            ) TO '${file}' (FORMAT parquet)`);
+            await data.checkWeather(file).should.be.rejectedWith(/water_level: expected DOUBLE, got VARCHAR/);
+        });
 
-            var rows = await data.query(`SELECT wind_speed_avg_10min, wind_force_avg_10min FROM read_parquet('${out}')`);
-            rows.length.should.equal(speeds.length + 1);
-            rows.slice(0, speeds.length).map((r) => r.wind_force_avg_10min).should.eql(expected);
-            should(rows[speeds.length].wind_force_avg_10min).be.null();
-
-            var [type] = await data.query(`SELECT typeof(wind_force_avg_10min) AS t FROM read_parquet('${out}') LIMIT 1`);
-            type.t.should.equal('INTEGER');
+        it('should reject a weather file with a missing column', async function() {
+            var file = path.join(dataDir, 'check-missing.parquet');
+            await data.query(`COPY (
+                SELECT * EXCLUDE (wind_force_avg_10min)
+                FROM read_parquet('${data.stationFile('mythenquai')}')
+            ) TO '${file}' (FORMAT parquet)`);
+            await data.checkWeather(file).should.be.rejectedWith(/wind_force_avg_10min: expected BIGINT, got no column/);
         });
     });
 

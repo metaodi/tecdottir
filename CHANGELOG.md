@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+### Changed
+- The parquet files of the weather stations are used as they are downloaded from Open Data Zurich, they are no longer rewritten: Open Data Zurich now publishes them with typed columns, sorted and split into row groups. After each download the schema is checked, a file with an unexpected schema is rejected and the previous file is kept
+- `wind_force_avg_10min` is taken from the source file, it is no longer calculated by the API: Open Data Zurich now publishes the wind force on the Beaufort scale (#45)
 
 ## [4.0.0] - 2026-12-17
 ### Added

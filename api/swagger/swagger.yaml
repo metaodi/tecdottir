@@ -468,7 +468,7 @@ components:
               enum: [ok, broken]
         wind_force_avg_10min:
           type: object
-          description: "Average wind force within the 10 minute interval on the Beaufort scale (0–12). Calculated by the API from `wind_speed_avg_10min` according to the WMO definition."
+          description: "Average wind force within the 10 minute interval on the Beaufort scale (0–12), derived from `wind_speed_avg_10min` according to the WMO definition."
           properties:
             value:
               type: integer
