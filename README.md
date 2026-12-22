@@ -81,7 +81,7 @@ They measure a new value every **10 minutes**, the data is available since **Apr
 | `water_temperature` | °C | Water temperature, measured 1 m below the surface | ✓ | ✓ |
 | `wind_gust_max_10min` | m/s | Strongest wind gust within the 10 minute interval (× 3.6 = km/h) | ✓ | ✓ |
 | `wind_speed_avg_10min` | m/s | Average wind speed within the 10 minute interval | ✓ | ✓ |
-| `wind_force_avg_10min` | bft | Average wind force on the Beaufort scale (0–12), calculated by the API from `wind_speed_avg_10min` | ✓ | ✓ |
+| `wind_force_avg_10min` | bft | Average wind force on the Beaufort scale (0–12) | ✓ | ✓ |
 | `wind_direction` | ° | Direction the wind comes from: 0/360 = north, 90 = east, 180 = south, 270 = west (0 mostly means no wind) | ✓ | ✓ |
 | `windchill` | °C | Felt temperature, combines air temperature and wind speed | ✓ | ✓ |
 | `barometric_pressure_qfe` | hPa | Air pressure at station level (QFE, about 406 m a.s.l.), add about 47 hPa for the pressure at sea level (QNH) | ✓ | ✓ |
@@ -159,10 +159,7 @@ npm test
 
 The API reads the parquet files from Open Data Zurich ([weather](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen), [air quality](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte)) with [DuckDB](https://duckdb.org/), there is no database.
 
-On startup and then every 10 minutes the app downloads both files (see `api/helpers/data.js`) and rewrites them to `data/<station>.parquet`:
-
-* numeric columns are cast to numbers (missing values are empty strings in the source files)
-* rows are sorted by timestamp and split into row groups of 50'000 rows, so DuckDB can skip most of the file when filtering by date
+On startup and then every 10 minutes the app downloads the files of the weather stations (see `api/helpers/data.js`) to `data/<station>.parquet` and uses them as they are (typed columns, sorted by timestamp and split into row groups, so DuckDB can skip most of the file when filtering by date). After each download the columns and their types are checked: if the schema of a file has changed, the download is rejected and the previous file is kept.
 
 The air quality data is updated hourly (about 30 minutes after the full hour), therefore the app downloads it on startup and then every hour and rewrites it to `data/airquality.parquet`:
 

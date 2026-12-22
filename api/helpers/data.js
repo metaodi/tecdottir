@@ -2,10 +2,10 @@
 
 // Local copy of the Open Data Zurich parquet files, queried with DuckDB.
 //
-// The upstream files are a single row group with unsorted rows and some numeric
-// columns stored as text (missing values are empty strings). After each download
-// the file is rewritten: numeric columns are cast, rows are sorted by timestamp
+// The weather files are used as they are: they are typed, sorted by timestamp
 // and split into row groups, so DuckDB can skip most of the file for date filters.
+// After each download the schema is checked (see checkWeather()), a file with an
+// unexpected schema is rejected and the previous file is kept.
 //
 // The air quality data (#7) is a single file in long format (one row per
 // station, pollutant and hour). It is pivoted to one row per station and hour
@@ -22,13 +22,14 @@ const SOURCES = {
     tiefenbrunnen: 'https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen/download/messwerte_tiefenbrunnen_seit2007-heute.parquet'
 };
 
+// value columns of the weather files and their type in the upstream files
 const VALUE_COLUMNS = {
     air_temperature: 'DOUBLE',
     water_temperature: 'DOUBLE',
     wind_gust_max_10min: 'DOUBLE',
     wind_speed_avg_10min: 'DOUBLE',
-    wind_force_avg_10min: 'INTEGER', // recalculated from wind_speed_avg_10min, see beaufortSql()
-    wind_direction: 'INTEGER',
+    wind_force_avg_10min: 'BIGINT', // Beaufort scale (0-12)
+    wind_direction: 'BIGINT',
     windchill: 'DOUBLE',
     barometric_pressure_qfe: 'DOUBLE',
     precipitation: 'DOUBLE',
@@ -68,19 +69,6 @@ const AIRQUALITY_STATUS = {
 
 const ROW_GROUP_SIZE = 50000;
 
-// Upper bounds (exclusive, in m/s, at 0.1 m/s resolution) of the Beaufort
-// scale 0..11 according to the WMO definition, everything above is 12.
-const BEAUFORT_LIMITS = [0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7];
-
-// SQL expression that converts a wind speed in m/s to the Beaufort scale.
-// The upstream column wind_force_avg_10min mostly contains the wind speed in
-// m/s instead of Beaufort (#45), therefore it is ignored and recalculated.
-function beaufortSql(speedColumn) {
-    const cases = BEAUFORT_LIMITS
-        .map((limit, force) => `WHEN ${speedColumn} < ${limit} THEN ${force}`)
-        .join(' ');
-    return `CAST(CASE WHEN ${speedColumn} IS NULL THEN NULL ${cases} ELSE ${BEAUFORT_LIMITS.length} END AS INTEGER)`;
-}
 
 let instancePromise = null;
 let readyPromise = Promise.resolve();
@@ -167,29 +155,33 @@ async function query(sql, params) {
     });
 }
 
-// Rewrite a raw upstream parquet file into the optimized layout.
-async function normalize(inputFile, outputFile) {
-    const casts = Object.entries(VALUE_COLUMNS)
-        .map(([col, type]) => `TRY_CAST(NULLIF(TRIM(CAST(${col} AS VARCHAR)), '') AS ${type}) AS ${col}`)
-        .join(',\n            ');
-    const sql = `
-        COPY (
-            SELECT * REPLACE (${beaufortSql('wind_speed_avg_10min')} AS wind_force_avg_10min)
-            FROM (
-                SELECT
-                    CAST(timestamp_utc AS TIMESTAMPTZ) AS timestamp_utc,
-                    CAST(timestamp_cet AS TIMESTAMPTZ) AS timestamp_cet,
-                    ${casts}
-                FROM read_parquet(${sqlString(inputFile)})
-            )
-            ORDER BY timestamp_cet
-        ) TO ${sqlString(outputFile)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE ${ROW_GROUP_SIZE})`;
-    await withConnection((connection) => connection.run(sql));
+// Check that a downloaded weather file has the expected columns and types.
+// Throws an error otherwise, returns the number of rows and the latest timestamp.
+async function checkWeather(file) {
+    const expected = Object.assign({
+        timestamp_utc: 'TIMESTAMP WITH TIME ZONE',
+        timestamp_cet: 'TIMESTAMP WITH TIME ZONE'
+    }, VALUE_COLUMNS);
+    const columns = await query(`DESCRIBE SELECT * FROM read_parquet(${sqlString(file)})`);
+    const actual = Object.fromEntries(columns.map((c) => [c.column_name, c.column_type]));
+    const errors = Object.entries(expected)
+        .filter(([col, type]) => actual[col] !== type)
+        .map(([col, type]) => `${col}: expected ${type}, got ${actual[col] || 'no column'}`);
+    if (errors.length > 0) {
+        throw new Error(`unexpected schema (${errors.join('; ')})`);
+    }
 
     const [stats] = await query(
-        `SELECT COUNT(*) AS row_count, MAX(timestamp_utc) AS latest FROM read_parquet(${sqlString(outputFile)})`
+        `SELECT COUNT(*) AS row_count, MAX(timestamp_utc) AS latest FROM read_parquet(${sqlString(file)})`
     );
     return { rowCount: Number(stats.row_count), latest: stats.latest };
+}
+
+// Check a downloaded weather file and move it to `outputFile`
+async function prepareWeather(inputFile, outputFile) {
+    const stats = await checkWeather(inputFile);
+    await fs.promises.rename(inputFile, outputFile);
+    return stats;
 }
 
 // Rewrite the raw upstream air quality file (long format) into one row per
@@ -244,14 +236,14 @@ async function download(url, file) {
     await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(file));
 }
 
-// Download `url`, rewrite it with `normalizeFn` and replace `target`.
+// Download `url`, prepare it with `prepareFn` (check or rewrite) and replace `target`.
 // Errors are logged; an existing file is kept when the refresh fails.
-async function refreshFile(name, url, target, normalizeFn) {
+async function refreshFile(name, url, target, prepareFn) {
     const raw = `${target}.download`;
     const tmp = `${target}.tmp`;
     try {
         await download(url, raw);
-        const stats = await normalizeFn(raw, tmp);
+        const stats = await prepareFn(raw, tmp);
         if (stats.rowCount === 0) {
             throw new Error('downloaded file contains no rows');
         }
@@ -280,11 +272,11 @@ async function once(key, fn) {
     }
 }
 
-// Download and rewrite the files of all weather stations
+// Download and check the files of all weather stations
 function refresh() {
     return once('weather', async () => {
         for (const station of Object.keys(SOURCES)) {
-            await refreshFile(station, SOURCES[station], stationFile(station), normalize);
+            await refreshFile(station, SOURCES[station], stationFile(station), prepareWeather);
         }
     });
 }
@@ -332,7 +324,7 @@ module.exports = {
     stationFile,
     airqualityFile,
     query,
-    normalize,
+    checkWeather,
     normalizeAirquality,
     refresh,
     refreshAirquality,
