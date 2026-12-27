@@ -61,6 +61,21 @@ All measurement endpoints support these query parameters:
 
 Every value in the response is an object with `value`, `unit` and `status`. Values that were not measured are `null`.
 
+### CSV downloads
+
+Send `Accept: text/csv` to any measurement endpoint to download the selected page:
+
+```bash
+curl -H 'Accept: text/csv' 'https://tecdottir.metaodi.ch/airquality?limit=24' -o airquality.csv
+```
+
+Each station and timestamp has one row per parameter, with columns
+`station,type,timestamp,timestamp_cet,parameter,value,unit,status`.
+The timestamps are in UTC and Zurich local time respectively. Missing values
+are empty fields. An empty page still includes the header.
+`limit` and `offset` apply to measurements before expansion into parameter rows.
+Use the default JSON response for counts. Errors and `/stations` stay JSON.
+
 ## Weather stations
 
 The City of Zurich (water police, *Wasserschutzpolizei*) operates two weather stations by Tecson at Lake Zurich.
