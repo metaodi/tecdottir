@@ -15,43 +15,58 @@ jobs:
       - name: Check latest data from API
         id: check
         run: |
-          stale_stations=""
+          stale=""
 
-          for station in mythenquai tiefenbrunnen; do
-            response=$(curl -s "https://tecdottir.metaodi.ch/measurements/${station}?limit=1&sort=timestamp_cet%20desc")
-            ok=$(echo "$response" | jq -r '.ok')
+          # check_station <endpoint> <station> <maximum age in hours>
+          check_station() {
+            local url="https://tecdottir.metaodi.ch/$1/$2.json?limit=1000&sort=timestamp_cet%20desc"
+            local response latest_timestamp age_hours
 
-            if [ "$ok" != "true" ]; then
-              echo "API returned ok=false for ${station}"
-              stale_stations="${stale_stations} ${station}"
-              continue
+            response=$(curl -s --max-time 60 --retry 3 "$url" || true)
+
+            if ! echo "$response" | jq -e '.ok == true' > /dev/null 2>&1; then
+              echo "No valid response from the API for $2"
+              stale="${stale}- $2: no valid response from the API"$'\n'
+              return
             fi
 
-            latest_timestamp=$(echo "$response" | jq -r '.result[0].timestamp // empty')
+            # latest entry with at least one measured value (the values of an entry can all be null)
+            latest_timestamp=$(echo "$response" | jq -r '
+              [.result[] | select(.values | del(.timestamp_cet) | any(.[]; .value != null))][0].timestamp // empty')
 
             if [ -z "$latest_timestamp" ]; then
-              echo "No data available for ${station}"
-              stale_stations="${stale_stations} ${station}"
-              continue
+              echo "No measured values in the latest entries of $2"
+              stale="${stale}- $2: no measured values in the latest entries"$'\n'
+              return
             fi
 
-            latest_epoch=$(date -d "$latest_timestamp" +%s)
-            now_epoch=$(date +%s)
-            age_hours=$(( (now_epoch - latest_epoch) / 3600 ))
+            age_hours=$(( ($(date +%s) - $(date -d "$latest_timestamp" +%s)) / 3600 ))
+            echo "$2: latest data at ${latest_timestamp} (${age_hours}h ago, maximum ${3}h)"
 
-            echo "${station}: latest data at ${latest_timestamp} (${age_hours}h ago)"
-
-            if [ "$age_hours" -gt 12 ]; then
-              stale_stations="${stale_stations} ${station}"
+            if [ "$age_hours" -gt "$3" ]; then
+              stale="${stale}- $2: latest data at ${latest_timestamp} (${age_hours}h ago, maximum ${3}h)"$'\n'
             fi
+          }
+
+          # weather: every 10 minutes
+          for station in mythenquai tiefenbrunnen; do
+            check_station weather "$station" 12
           done
 
-          stale_stations=$(echo "$stale_stations" | xargs)
+          # air quality: hourly values, allow a longer delay of the source
+          for station in stampfenbachstrasse schimmelstrasse rosengartenstrasse heubeeribueel; do
+            check_station airquality "$station" 48
+          done
 
-          if [ -n "$stale_stations" ]; then
-            echo "stale=true" >> "$GITHUB_OUTPUT"
-            echo "stations=${stale_stations}" >> "$GITHUB_OUTPUT"
-            echo "Data is stale for: ${stale_stations}"
+          if [ -n "$stale" ]; then
+            {
+              echo "stale=true"
+              echo "details<<EOF_DETAILS"
+              printf '%s' "$stale"
+              echo "EOF_DETAILS"
+            } >> "$GITHUB_OUTPUT"
+            echo "Data is stale for:"
+            printf '%s' "$stale"
           else
             echo "stale=false" >> "$GITHUB_OUTPUT"
             echo "All data is fresh"
@@ -82,33 +97,37 @@ jobs:
         if: steps.check.outputs.stale == 'true' && steps.issue.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
-          STATIONS: ${{ steps.check.outputs.stations }}
+          DETAILS: ${{ steps.check.outputs.details }}
         run: |
           gh label create "stale data" \
             --repo "${{ github.repository }}" \
-            --description "Data from the API is older than 12 hours" \
+            --description "Data from the API is not up to date" \
             --color "D93F0B" \
             --force
 
           gh issue create \
             --repo "${{ github.repository }}" \
-            --title "Stale data: latest API data is older than 12 hours" \
+            --title "Stale data: the data of the API is not up to date" \
             --label "stale data" \
-            --body "The latest data from the tecdottir API is older than 12 hours.
-          
-          Affected station(s): **${STATIONS}**
-          
-          Please check the app logs on fly.io (fly logs -a tecdottir) and the [Open Data Zurich source](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen)."
+            --body "The data of the tecdottir API is not up to date. Affected station(s):
+
+          ${DETAILS}
+
+          Please check the app logs on fly.io (fly logs -a tecdottir) and the source on Open Data Zurich ([weather](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen), [air quality](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte))."
 
       - name: Comment on existing issue
         if: steps.check.outputs.stale == 'true' && steps.issue.outputs.exists == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          STATIONS: ${{ steps.check.outputs.stations }}
+          DETAILS: ${{ steps.check.outputs.details }}
         run: |
           gh issue comment "${{ steps.issue.outputs.number }}" \
             --repo "${{ github.repository }}" \
-            --body "Data is still stale for station(s): **${STATIONS}**. Please check the app logs on fly.io (fly logs -a tecdottir) and the [Open Data Zurich source](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen)."
+            --body "The data is still not up to date. Affected station(s):
+
+          ${DETAILS}
+
+          Please check the app logs on fly.io (fly logs -a tecdottir) and the source on Open Data Zurich ([weather](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen), [air quality](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte))."
 
       - name: Close issue
         if: steps.check.outputs.stale == 'false' && steps.issue.outputs.exists == 'true'
