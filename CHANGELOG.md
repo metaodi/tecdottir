@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - CSV format for all measurement endpoints: use the extension `.csv` (e.g. `/measurements.csv` or `/weather/mythenquai.csv`) or the header `Accept: text/csv`. The CSV has one row per measurement and one column per value, JSON is still the default (also available with the extension `.json`) (#43, #94)
 
 ### Changed
+- If the data can not be queried, the measurement endpoints respond with HTTP status 500 instead of 200 (the body with `ok: false` is the same as before)
 - The parquet files of the weather stations are used as they are downloaded from Open Data Zurich, they are no longer rewritten: Open Data Zurich now publishes them with typed columns, sorted and split into row groups. After each download the schema is checked, a file with an unexpected schema is rejected and the previous file is kept
 - `wind_force_avg_10min` is taken from the source file, it is no longer calculated by the API: Open Data Zurich now publishes the wind force on the Beaufort scale (#45)
 

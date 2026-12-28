@@ -274,7 +274,7 @@ describe('controllers', function() {
                   .get('/measurements/tiefenbrunnen')
                   .set('Accept', 'application/json')
                   .expect('Content-Type', /json/)
-                  .expect(200)
+                  .expect(500)
                   .end(function(err, res) {
                     should.not.exist(err);
 
@@ -1191,7 +1191,7 @@ describe('controllers', function() {
 
                 request(server)
                   .get('/airquality/schimmelstrasse')
-                  .expect(200)
+                  .expect(500)
                   .end(function(err, res) {
                     should.not.exist(err);
 

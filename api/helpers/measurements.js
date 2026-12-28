@@ -165,12 +165,12 @@ function handler(buildFn, toValues, legacySort, type) {
         const format = responseFormat(req, res);
         return run(req.swagger.params, buildFn, toValues, legacySort)
             .then(result => {
+                if (!result.ok) {
+                    // errors are always JSON
+                    return res.status(500).json(result);
+                }
                 if (format !== 'csv') {
                     return res.json(result);
-                }
-                if (!result.ok) {
-                    // don't let clients save the error as a CSV file
-                    return res.status(500).json(result);
                 }
                 const csv = toCsv(result.result, type);
                 res.type('text/csv').send(csv);
