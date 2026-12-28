@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+
+## [5.1.0] - 2026-12-28
 ### Changed
 - The format is part of the paths in the API definition (e.g. `/weather/{station}{format}`), so it can be selected in the Swagger UI. The paths without a format and the `Accept` header still work, but clients that are generated from the definition get the additional parameter `format`. The `path` in validation errors refers to the new paths of the definition
 
@@ -181,7 +183,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `Fixed` for any bug fixes.
 - `Security` to invite users to upgrade in case of vulnerabilities.
 
-[Unreleased]: https://github.com/metaodi/tecdottir/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/metaodi/tecdottir/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/metaodi/tecdottir/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/metaodi/tecdottir/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/metaodi/tecdottir/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/metaodi/tecdottir/compare/v3.1.0...v3.2.0
