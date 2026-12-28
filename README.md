@@ -84,6 +84,27 @@ The CSV has one row per measurement and one column per value:
 Values that were not measured are empty, the units are not part of the CSV (see the tables below). Use the JSON format to get the `total_count`.
 Errors and `/stations` are always JSON.
 
+### Download the whole time series
+
+The API returns at most 1000 rows per request. For the whole time series use the Parquet files of Open Data Zurich directly, the API is based on the same files:
+
+| Data | Parquet file |
+|---|---|
+| Weather, Mythenquai | [messwerte_mythenquai_seit2007-heute.parquet](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen/download/messwerte_mythenquai_seit2007-heute.parquet) |
+| Weather, Tiefenbrunnen | [messwerte_tiefenbrunnen_seit2007-heute.parquet](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen/download/messwerte_tiefenbrunnen_seit2007-heute.parquet) |
+| Air quality, all stations | [ugz_ogd_air_h1.parquet](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte/download/ugz_ogd_air_h1.parquet) |
+
+They can be queried with e.g. [DuckDB](https://duckdb.org), without downloading them first:
+
+```sql
+SELECT date_trunc('month', timestamp_cet) AS month, avg(water_temperature) AS water_temperature
+FROM 'https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen/download/messwerte_mythenquai_seit2007-heute.parquet'
+GROUP BY month
+ORDER BY month;
+```
+
+The weather files have the same value columns as the API. The air quality file has a different format: one row per station, pollutant and hour, with German column names (`Datum`, `Standort`, `Parameter`, `Intervall`, `Einheit`, `Wert`, `Status`).
+
 ## Weather stations
 
 The City of Zurich (water police, *Wasserschutzpolizei*) operates two weather stations by Tecson at Lake Zurich.

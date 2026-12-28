@@ -41,6 +41,12 @@ info:
     or `/weather/mythenquai.csv` (`.json` works as well), or send the header `Accept: text/csv`. The extension takes precedence over the header.
     The CSV format has one row per measurement and one column per value, see the schema `MeasurementCsv` below.
 
+    ### Whole time series
+    For the whole time series use the Parquet files of Open Data Zurich directly:
+    [weather Mythenquai](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen/download/messwerte_mythenquai_seit2007-heute.parquet),
+    [weather Tiefenbrunnen](https://data.stadt-zuerich.ch/dataset/sid_wapo_wetterstationen/download/messwerte_tiefenbrunnen_seit2007-heute.parquet),
+    [air quality](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte/download/ugz_ogd_air_h1.parquet) (one row per station, pollutant and hour).
+
     Examples:
     * Latest values of Mythenquai: [`/weather/mythenquai?limit=1`](/weather/mythenquai?limit=1)
     * Water level in July 2026: [`/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level desc&limit=10`](/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level%20desc&limit=10)

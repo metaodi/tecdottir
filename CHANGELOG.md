@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ## [Unreleased][unreleased]
 ### Added
 - CSV format for all measurement endpoints: use the extension `.csv` (e.g. `/measurements.csv` or `/weather/mythenquai.csv`) or the header `Accept: text/csv`. The CSV has one row per measurement and one column per value, JSON is still the default (also available with the extension `.json`) (#43, #94). Thanks to [wujianyu-type](https://github.com/wujianyu-type) for the contribution!
+- Documentation: links to the Parquet files of Open Data Zurich to download the whole time series (#43)
 
 ### Changed
 - If the data can not be queried, the measurement endpoints respond with HTTP status 500 instead of 200 (the body with `ok: false` is the same as before)
