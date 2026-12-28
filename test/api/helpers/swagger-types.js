@@ -32,7 +32,7 @@ describe('API definition (air quality)', function() {
     });
 
     it('declares the air quality stations', function() {
-        var param = definition.paths['/airquality/{station}'].get.parameters[0];
+        var param = definition.paths['/airquality/{station}{format}'].get.parameters[0];
         param.schema.enum.should.eql(Object.keys(data.AIRQUALITY_STATIONS));
     });
 });
@@ -42,20 +42,40 @@ describe('API definition (stations)', function() {
     var stationEnum = (path) => definition.paths[path].get.parameters[0].schema.enum;
 
     it('declares the weather stations', function() {
-        stationEnum('/weather/{station}').slice().sort().should.eql(Object.keys(data.SOURCES).sort());
+        stationEnum('/weather/{station}{format}').slice().sort().should.eql(Object.keys(data.SOURCES).sort());
     });
 
     it('declares all stations for /measurements/{station}', function() {
-        stationEnum('/measurements/{station}').slice().sort().should.eql(
+        stationEnum('/measurements/{station}{format}').slice().sort().should.eql(
             Object.keys(data.SOURCES).concat(Object.keys(data.AIRQUALITY_STATIONS)).sort()
         );
     });
 
     it('declares a sort pattern for every type on /measurements', function() {
-        ['/measurements', '/measurements/{station}'].forEach(function(path) {
+        ['/measurements{format}', '/measurements/{station}{format}'].forEach(function(path) {
             var sort = definition.paths[path].get.parameters.find((p) => p.name === 'sort');
             Object.keys(sort['x-pattern-by-type']).should.eql(['weather', 'airquality']);
         });
+    });
+});
+
+describe('API definition (format)', function() {
+    var definition = swagger.load();
+
+    ['/measurements', '/weather', '/airquality'].forEach(function(path) {
+        [path, `${path}/{station}`].forEach(function(p) {
+            it(`declares the format of ${p}`, function() {
+                should.not.exist(definition.paths[p]);
+                var refs = definition.paths[`${p}{format}`].get.parameters.map((param) => param.$ref);
+                refs.should.containEql('#/components/parameters/format');
+            });
+        });
+    });
+
+    it('selects JSON by default', function() {
+        var format = definition.components.parameters.format;
+        format.schema.enum.should.eql(['.json', '.csv']);
+        format.schema.default.should.equal('.json');
     });
 });
 

@@ -774,7 +774,7 @@ describe('controllers', function() {
                         res.body.errors.length.should.equal(1);
                         res.body.errors[0].code.should.equal('INVALID_REQUEST_PARAMETER');
                         res.body.errors[0].name.should.equal('sort');
-                        res.body.errors[0].path.should.eql(['paths', '/measurements/{station}', 'get', 'parameters', '3']);
+                        res.body.errors[0].path.should.eql(['paths', '/measurements/{station}{format}', 'get', 'parameters', '4']);
                         res.body.errors[0].errors[0].code.should.equal('PATTERN');
                         spy.called.should.be.false();
 

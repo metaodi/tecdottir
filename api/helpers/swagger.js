@@ -10,9 +10,10 @@
 //     parameters can be local references, e.g. `$ref: "#/components/parameters/limit"`,
 //   * sets `req.swagger.params.<name>.value` (with type coercion and default
 //     value) and `req.swagger.params.<name>.raw` (the value of the request),
-//   * sets `req.swagger.format` to the extension of the path, if there is one: a
-//     path with `x-formats: [json, csv]` is available as `<path>.json` and
-//     `<path>.csv` as well,
+//   * supports an optional format at the end of the path: `/weather{format}` is
+//     available as `/weather` and with every value of the enum of the parameter
+//     `format` (e.g. `/weather.csv`), `req.swagger.params.format.raw` is undefined
+//     if the request has no format,
 //   * calls the function `operationId` of the module
 //     `api/controllers/<x-swagger-router-controller>`.
 //
@@ -37,6 +38,9 @@ const SCHEMA_PROPERTIES = [
     'exclusiveMinimum', 'format', 'items', 'maxItems', 'maxLength', 'maximum',
     'minItems', 'minLength', 'minimum', 'multipleOf', 'pattern', 'type', 'uniqueItems'
 ];
+
+// optional format at the end of a path, e.g. `/weather{format}`
+const FORMAT_SUFFIX = /\{format\}$/;
 
 // full-date from RFC 3339
 const DATE_REGEXP = /^\d{4}-([0]\d|1[012])-(0[1-9]|[12]\d|3[01])$/;
@@ -311,6 +315,14 @@ function expressPath(swaggerPath) {
     return swaggerPath.replace(/\{([^}]+)\}/g, ':$1');
 }
 
+// values of the parameter `format` if the path ends with `{format}`
+function formats(swaggerPath, parameters) {
+    if (!FORMAT_SUFFIX.test(swaggerPath)) {
+        return [];
+    }
+    return parameters.find((p) => p.name === 'format').schema.enum;
+}
+
 // Express router for all operations of the definition
 function router(definition) {
     var r = express.Router();
@@ -329,10 +341,11 @@ function router(definition) {
             controllers[method] = require(path.join(CONTROLLERS_DIR, name));
         });
 
-        // the paths with an extension must be registered first, otherwise
+        // the paths with a format must be registered first, otherwise
         // `mythenquai.csv` would be the value of the parameter `station`
-        (pathItem['x-formats'] || []).concat([null]).forEach(function (format) {
-            r.all(expressPath(swaggerPath) + (format ? `.${format}` : ''), function (req, res, next) {
+        var basePath = expressPath(swaggerPath.replace(FORMAT_SUFFIX, ''));
+        formats(swaggerPath, parameters[operations[0]]).concat([undefined]).forEach(function (format) {
+            r.all(basePath + (format || ''), function (req, res, next) {
                 var operation = pathItem[req.method.toLowerCase()];
                 if (!operation && req.method !== 'OPTIONS') {
                     var err = new Error(`Path [${swaggerPath}] defined in Swagger, but ${req.method} operation is not.`);
@@ -345,6 +358,9 @@ function router(definition) {
                 var method = req.method.toLowerCase();
                 var operation = pathItem[method];
                 var schemaPath = ['paths', swaggerPath, method, 'parameters'];
+                if (format) {
+                    req.params.format = format;
+                }
                 var result = parseParameters(req, parameters[method], schemaPath);
                 if (result.errors.length > 0) {
                     return sendValidationErrors(res, result.errors);
@@ -353,8 +369,7 @@ function router(definition) {
                     params: result.params,
                     operation: operation,
                     parameters: parameters[method],
-                    schemaPath: schemaPath,
-                    format: format
+                    schemaPath: schemaPath
                 };
                 controllers[method][operation.operationId](req, res, next);
             });
