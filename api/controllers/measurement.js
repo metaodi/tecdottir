@@ -51,7 +51,7 @@ function respond(req, res, type, buildFn, toValuesFn) {
             return swagger.sendValidationErrors(res, errors);
         }
     }
-    measurementsHelper.handler(buildFn, toValuesFn, true)(req, res);
+    measurementsHelper.handler(buildFn, toValuesFn, true, type)(req, res);
 }
 
 // measurements of all stations (weather and air quality), the rows contain

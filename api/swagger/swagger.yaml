@@ -4,7 +4,7 @@ info:
   version: "see package.json"
   title: Tecdottir
   description: |
-    Weather and air quality data of the city of Zurich as JSON, based on [Open Data Zurich](https://data.stadt-zuerich.ch).
+    Weather and air quality data of the city of Zurich as JSON or CSV, based on [Open Data Zurich](https://data.stadt-zuerich.ch).
 
     ### Weather (`/weather`)
     Measurements of the two weather stations of the Zurich water police, a new value every **10 minutes since 2007**
@@ -36,10 +36,16 @@ info:
     * Without `sort` the result of `/measurements` is sorted by `timestamp_cet asc` (oldest first), the result of `/weather` and `/airquality` by `timestamp_cet desc` (latest first).
     * Values that were not measured (e.g. sensor not available or broken) are `null`.
 
+    ### Formats
+    The default format is JSON. For CSV add the extension `.csv` to the path of any measurement endpoint, e.g. `/measurements.csv`
+    or `/weather/mythenquai.csv` (`.json` works as well), or send the header `Accept: text/csv`. The extension takes precedence over the header.
+    The CSV format has one row per measurement and one column per value, see the schema `MeasurementCsv` below.
+
     Examples:
     * Latest values of Mythenquai: [`/weather/mythenquai?limit=1`](/weather/mythenquai?limit=1)
     * Water level in July 2026: [`/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level desc&limit=10`](/weather/mythenquai?startDate=2026-07-01&endDate=2026-08-01&sort=water_level%20desc&limit=10)
     * Latest values of all air quality stations: [`/airquality?limit=4`](/airquality?limit=4)
+    * Latest values of Mythenquai as CSV: [`/weather/mythenquai.csv?limit=24`](/weather/mythenquai.csv?limit=24)
     * Latest values of all stations: [`/measurements?sort=timestamp_cet desc&limit=6`](/measurements?sort=timestamp_cet%20desc&limit=6)
 
     The source code is on [GitHub](https://github.com/metaodi/tecdottir).
@@ -61,6 +67,7 @@ tags:
     description: "Hourly air quality measurements of the city of Zurich (source: [Open Data Zurich](https://data.stadt-zuerich.ch/dataset/ugz_luftschadstoffmessung_stundenwerte))"
 paths:
   /measurements:
+    x-formats: ["json", "csv"]
     x-swagger-router-controller: measurement
     get:
       tags:
@@ -109,6 +116,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /measurements/{station}:
+    x-formats: ["json", "csv"]
     x-swagger-router-controller: measurement
     get:
       tags:
@@ -156,6 +164,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /weather:
+    x-formats: ["json", "csv"]
     x-swagger-router-controller: weather
     get:
       tags:
@@ -192,6 +201,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /weather/{station}:
+    x-formats: ["json", "csv"]
     x-swagger-router-controller: weather
     get:
       tags:
@@ -235,6 +245,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /airquality:
+    x-formats: ["json", "csv"]
     x-swagger-router-controller: airquality
     get:
       tags:
@@ -271,6 +282,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /airquality/{station}:
+    x-formats: ["json", "csv"]
     x-swagger-router-controller: airquality
     get:
       tags:
@@ -385,8 +397,12 @@ components:
     MeasurementCsv:
       type: string
       description: |
-        One row per parameter with the columns station,type,timestamp,timestamp_cet,parameter,value,unit,status.
-        Missing values are empty. Pagination applies to measurements before expansion.
+        One row per measurement with the columns `station`, `type`, `timestamp` (UTC), `timestamp_cet` (local time) and one column per value:
+        * weather: the values of the schema `Measurement`, e.g. `air_temperature`
+        * air quality: the values of the schema `AirqualityMeasurement`, each followed by its status, e.g. `no2,no2_status`
+        * `/measurements` with `type=all`: the columns of both types
+
+        Values that were not measured are empty. The units are the same as in the JSON format, they are not part of the CSV.
     MeasurementResponse:
       required:
         - station

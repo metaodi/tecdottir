@@ -61,20 +61,28 @@ All measurement endpoints support these query parameters:
 
 Every value in the response is an object with `value`, `unit` and `status`. Values that were not measured are `null`.
 
-### CSV downloads
+### Formats (JSON and CSV)
 
-Send `Accept: text/csv` to any measurement endpoint to download the selected page:
+The default format is JSON. All measurement endpoints are available as CSV as well, either with the extension `.csv` or with the header `Accept: text/csv`:
 
 ```bash
-curl -H 'Accept: text/csv' 'https://tecdottir.metaodi.ch/airquality?limit=24' -o airquality.csv
+curl "https://tecdottir.metaodi.ch/weather/mythenquai.csv?limit=24" -o mythenquai.csv
+curl -H "Accept: text/csv" "https://tecdottir.metaodi.ch/airquality?limit=24" -o airquality.csv
 ```
 
-Each station and timestamp has one row per parameter, with columns
-`station,type,timestamp,timestamp_cet,parameter,value,unit,status`.
-The timestamps are in UTC and Zurich local time respectively. Missing values
-are empty fields. An empty page still includes the header.
-`limit` and `offset` apply to measurements before expansion into parameter rows.
-Use the default JSON response for counts. Errors and `/stations` stay JSON.
+The extension (`.json` or `.csv`) takes precedence over the header. The query parameters are the same for both formats.
+
+The CSV has one row per measurement and one column per value:
+
+| Data | Columns |
+|---|---|
+| all | `station`, `type`, `timestamp` (UTC), `timestamp_cet` (local time Europe/Zurich) |
+| weather | one column per [measured value](#measured-values), e.g. `air_temperature` |
+| air quality | one column per pollutant, followed by its status, e.g. `no2`, `no2_status` |
+
+`/measurements.csv` contains the columns of both types, use `?type=weather` or `?type=airquality` to only get one of them.
+Values that were not measured are empty, the units are not part of the CSV (see the tables below). Use the JSON format to get the `total_count`.
+Errors and `/stations` are always JSON.
 
 ## Weather stations
 

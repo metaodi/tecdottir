@@ -83,46 +83,131 @@ describe('controllers', function() {
         });
 
         describe('CSV responses', function() {
-            const header = 'station,type,timestamp,timestamp_cet,parameter,value,unit,status\r\n';
+            const base = 'station,type,timestamp,timestamp_cet';
+            const weatherColumns = 'air_temperature,water_temperature,wind_gust_max_10min,wind_speed_avg_10min,' +
+                'wind_force_avg_10min,wind_direction,windchill,barometric_pressure_qfe,precipitation,dew_point,' +
+                'global_radiation,humidity,water_level';
+            const airqualityColumns = 'co,co_status,no,no_status,no2,no2_status,nox,nox_status,o3,o3_status,' +
+                'pm10,pm10_status,pm25,pm25_status,so2,so2_status';
 
-            it('exports the selected weather page including zero values', async function() {
-                const res = await request(server).get('/measurements/mythenquai?limit=1')
-                    .set('Accept', 'text/csv').expect('Content-Type', /text\/csv/).expect(200);
-                res.headers.vary.should.match(/Accept/);
-                const prefix = 'mythenquai,weather,2017-03-30T22:00:00.000Z,2017-03-31T00:00:00+02:00,';
-                res.text.startsWith(header).should.equal(true);
-                res.text.should.containEql(prefix + 'air_temperature,11.7,°C,ok\r\n');
-                res.text.should.containEql(prefix + 'precipitation,0,mm,ok\r\n');
-                res.text.trim().split('\r\n').length.should.equal(14);
+            // CSV without quoted fields -> list of objects
+            function parse(text) {
+                text.endsWith('\r\n').should.equal(true);
+                const [header, ...rows] = text.slice(0, -2).split('\r\n').map((line) => line.split(','));
+                return rows.map(function(row) {
+                    row.length.should.equal(header.length);
+                    return Object.fromEntries(header.map((name, idx) => [name, row[idx]]));
+                });
+            }
+
+            function getCsv(url) {
+                return request(server).get(url).expect('Content-Type', /text\/csv/).expect(200);
+            }
+
+            it('returns one column per weather value', async function() {
+                const res = await getCsv('/measurements/mythenquai.csv?limit=1');
+                res.text.split('\r\n')[0].should.equal(`${base},${weatherColumns}`);
+                const rows = parse(res.text);
+                rows.length.should.equal(1);
+                rows[0].should.containEql({
+                    station: 'mythenquai',
+                    type: 'weather',
+                    timestamp: '2017-03-30T22:00:00.000Z',
+                    timestamp_cet: '2017-03-31T00:00:00+02:00',
+                    air_temperature: '11.7',
+                    precipitation: '0'
+                });
             });
 
-            it('preserves air quality units, status and missing values', async function() {
-                const res = await request(server).get('/airquality/stampfenbachstrasse?limit=1&offset=1')
-                    .set('Accept', 'text/csv').expect('Content-Type', /text\/csv/).expect(200);
-                res.text.should.containEql('stampfenbachstrasse,airquality,2025-12-31T23:00:00.000Z,');
-                res.text.should.containEql(',no2,20.5,µg/m³,provisional\r\n');
-                res.text.should.containEql(',co,,mg/m³,\r\n');
+            it('returns the air quality values with their status', async function() {
+                const res = await getCsv('/airquality/stampfenbachstrasse.csv?limit=1&offset=1');
+                res.text.split('\r\n')[0].should.equal(`${base},${airqualityColumns}`);
+                parse(res.text)[0].should.containEql({
+                    timestamp: '2025-12-31T23:00:00.000Z',
+                    no2: '20.5',
+                    no2_status: 'provisional',
+                    co: '',
+                    co_status: ''
+                });
             });
 
-            it('uses a common header for both types of measurements', async function() {
-                const res = await request(server).get('/measurements?type=all')
-                    .set('Accept', 'text/csv').expect(200);
-                res.text.startsWith(header).should.equal(true);
-                res.text.should.containEql(',weather,');
-                res.text.should.containEql(',airquality,');
+            it('returns the columns of both types for type=all', async function() {
+                const res = await getCsv('/measurements.csv');
+                res.text.split('\r\n')[0].should.equal(`${base},${weatherColumns},${airqualityColumns}`);
+                const rows = parse(res.text);
+                rows.filter((r) => r.type === 'weather').every((r) => r.no2 === '').should.equal(true);
+                const airqualityRows = rows.filter((r) => r.type === 'airquality');
+                airqualityRows.length.should.be.above(0);
+                airqualityRows.every((r) => r.air_temperature === '').should.equal(true);
+            });
+
+            it('only returns the columns of the requested type', async function() {
+                const res = await getCsv('/measurements.csv?type=airquality');
+                res.text.split('\r\n')[0].should.equal(`${base},${airqualityColumns}`);
             });
 
             it('returns just the header for an empty page', async function() {
-                const res = await request(server).get('/weather?offset=100')
-                    .set('Accept', 'text/csv').expect(200);
-                res.text.should.equal(header);
+                const res = await getCsv('/weather.csv?offset=100000');
+                res.text.should.equal(`${base},${weatherColumns}\r\n`);
             });
 
-            it('keeps JSON as the default and for validation errors', async function() {
-                await request(server).get('/measurements?limit=1')
-                    .set('Accept', '*/*').expect('Content-Type', /json/).expect(200);
-                await request(server).get('/airquality?limit=5000')
-                    .set('Accept', 'text/csv').expect('Content-Type', /json/).expect(400);
+            ['/measurements', '/measurements/mythenquai', '/weather', '/weather/mythenquai',
+                '/airquality', '/airquality/stampfenbachstrasse'].forEach(function(url) {
+                it(`${url} supports the extensions and the Accept header`, async function() {
+                    const csv = await getCsv(`${url}.csv?limit=2`);
+                    const accept = await request(server).get(`${url}?limit=2`).set('Accept', 'text/csv')
+                        .expect('Content-Type', /text\/csv/).expect(200);
+                    accept.text.should.equal(csv.text);
+                    accept.headers.vary.should.match(/Accept/);
+
+                    const json = await request(server).get(`${url}.json?limit=2`)
+                        .expect('Content-Type', /json/).expect(200);
+                    const defaultFormat = await request(server).get(`${url}?limit=2`).set('Accept', '*/*')
+                        .expect('Content-Type', /json/).expect(200);
+                    json.body.should.eql(defaultFormat.body);
+                });
+            });
+
+            it('prefers the extension over the Accept header', async function() {
+                await request(server).get('/weather.json?limit=1').set('Accept', 'text/csv')
+                    .expect('Content-Type', /json/).expect(200);
+                await request(server).get('/weather.csv?limit=1').set('Accept', 'application/json')
+                    .expect('Content-Type', /text\/csv/).expect(200);
+            });
+
+            it('rejects unknown extensions', async function() {
+                await request(server).get('/measurements.xml').expect(404);
+                await request(server).get('/measurements/mythenquai.xml').expect(400);
+            });
+
+            it('returns validation errors as JSON', async function() {
+                await request(server).get('/airquality.csv?limit=5000').expect('Content-Type', /json/).expect(400);
+                await request(server).get('/measurements/unknown.csv').expect('Content-Type', /json/).expect(400);
+                await request(server).get('/measurements/mythenquai.csv?sort=no2').expect('Content-Type', /json/).expect(400);
+            });
+
+            it('returns an empty field for a missing timestamp', async function() {
+                const stub = Sinon.stub(data, 'query');
+                stub.onFirstCall().resolves([{ station: 'mythenquai', timestamp_utc: null, timestamp_cet: null, air_temperature: 1.5 }]);
+                stub.onSecondCall().resolves([{ total_count: 1n }]);
+                const res = await getCsv('/weather/mythenquai.csv');
+                parse(res.text)[0].should.containEql({ timestamp: '', timestamp_cet: '', air_temperature: '1.5' });
+            });
+
+            it('responds with an error if the query fails', async function() {
+                Sinon.stub(console, 'error');
+                Sinon.stub(data, 'query').rejects(new Error('query failed'));
+                const res = await request(server).get('/weather.csv').expect('Content-Type', /json/).expect(500);
+                res.body.ok.should.equal(false);
+            });
+
+            it('responds with an error if the CSV can not be created', async function() {
+                Sinon.stub(console, 'error');
+                const stub = Sinon.stub(data, 'query');
+                stub.onFirstCall().resolves([{ station: 'mythenquai', timestamp_utc: 'not a date', timestamp_cet: null }]);
+                stub.onSecondCall().resolves([{ total_count: 1n }]);
+                const res = await request(server).get('/weather.csv').expect('Content-Type', /json/).expect(500);
+                res.body.should.eql({ ok: false, message: 'Internal server error' });
             });
         });
 
