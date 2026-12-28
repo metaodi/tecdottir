@@ -82,6 +82,50 @@ describe('controllers', function() {
             Sinon.restore();
         });
 
+        describe('CSV responses', function() {
+            const header = 'station,type,timestamp,timestamp_cet,parameter,value,unit,status\r\n';
+
+            it('exports the selected weather page including zero values', async function() {
+                const res = await request(server).get('/measurements/mythenquai?limit=1')
+                    .set('Accept', 'text/csv').expect('Content-Type', /text\/csv/).expect(200);
+                res.headers.vary.should.match(/Accept/);
+                const prefix = 'mythenquai,weather,2017-03-30T22:00:00.000Z,2017-03-31T00:00:00+02:00,';
+                res.text.startsWith(header).should.equal(true);
+                res.text.should.containEql(prefix + 'air_temperature,11.7,°C,ok\r\n');
+                res.text.should.containEql(prefix + 'precipitation,0,mm,ok\r\n');
+                res.text.trim().split('\r\n').length.should.equal(14);
+            });
+
+            it('preserves air quality units, status and missing values', async function() {
+                const res = await request(server).get('/airquality/stampfenbachstrasse?limit=1&offset=1')
+                    .set('Accept', 'text/csv').expect('Content-Type', /text\/csv/).expect(200);
+                res.text.should.containEql('stampfenbachstrasse,airquality,2025-12-31T23:00:00.000Z,');
+                res.text.should.containEql(',no2,20.5,µg/m³,provisional\r\n');
+                res.text.should.containEql(',co,,mg/m³,\r\n');
+            });
+
+            it('uses a common header for both types of measurements', async function() {
+                const res = await request(server).get('/measurements?type=all')
+                    .set('Accept', 'text/csv').expect(200);
+                res.text.startsWith(header).should.equal(true);
+                res.text.should.containEql(',weather,');
+                res.text.should.containEql(',airquality,');
+            });
+
+            it('returns just the header for an empty page', async function() {
+                const res = await request(server).get('/weather?offset=100')
+                    .set('Accept', 'text/csv').expect(200);
+                res.text.should.equal(header);
+            });
+
+            it('keeps JSON as the default and for validation errors', async function() {
+                await request(server).get('/measurements?limit=1')
+                    .set('Accept', '*/*').expect('Content-Type', /json/).expect(200);
+                await request(server).get('/airquality?limit=5000')
+                    .set('Accept', 'text/csv').expect('Content-Type', /json/).expect(400);
+            });
+        });
+
         describe('GET /measurements', function() {
 
             it('mythenquai should return a valid JSON response', function(done) {

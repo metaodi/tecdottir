@@ -110,11 +110,36 @@ async function run(params, buildFn, toValues, legacySort) {
     }
 }
 
+// One row per parameter keeps the same columns for weather and air quality.
+function toCsv(rows) {
+    const lines = ['station,type,timestamp,timestamp_cet,parameter,value,unit,status'];
+    for (const row of rows) {
+        const { timestamp_cet, ...parameters } = row.values;
+        for (const [name, reading] of Object.entries(parameters)) {
+            lines.push([
+                row.station, row.type, row.timestamp.toISOString(), timestamp_cet.value,
+                name, reading.value, reading.unit, reading.status
+            ].map(csvField).join(','));
+        }
+    }
+    return lines.join('\r\n') + '\r\n';
+}
+
+function csvField(value) {
+    if (value == null) return '';
+    const text = String(value);
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
 // express handler for `run`
 function handler(buildFn, toValues, legacySort) {
     return function(req, res) {
         run(req.swagger.params, buildFn, toValues, legacySort)
             .then(result => {
+                res.vary('Accept');
+                if (result.ok && req.accepts(['json', 'csv']) === 'csv') {
+                    return res.type('text/csv').send(toCsv(result.result));
+                }
                 res.json(result);
             });
     };
