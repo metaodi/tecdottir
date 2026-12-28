@@ -149,11 +149,12 @@ function csvField(value) {
     return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 }
 
-// The extension of the path (e.g. `/weather.csv`) takes precedence over the
+// The format in the path (e.g. `/weather.csv`) takes precedence over the
 // `Accept` header, JSON is the default.
 function responseFormat(req, res) {
-    if (req.swagger.format) {
-        return req.swagger.format;
+    const format = req.swagger.params.format.raw;
+    if (format) {
+        return format.slice(1); // `.csv` -> `csv`
     }
     res.vary('Accept');
     return req.accepts(['json', 'csv']) || 'json';

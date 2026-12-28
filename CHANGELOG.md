@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+### Changed
+- The format is part of the paths in the API definition (e.g. `/weather/{station}{format}`), so it can be selected in the Swagger UI. The paths without a format and the `Accept` header still work, but clients that are generated from the definition get the additional parameter `format`. The `path` in validation errors refers to the new paths of the definition
 
 ## [5.0.0] - 2026-12-28
 ### Added
