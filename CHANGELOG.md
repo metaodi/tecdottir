@@ -4,12 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased][unreleased]
+
+## [5.0.0] - 2026-12-28
 ### Added
 - CSV format for all measurement endpoints: use the extension `.csv` (e.g. `/measurements.csv` or `/weather/mythenquai.csv`) or the header `Accept: text/csv`. The CSV has one row per measurement and one column per value, JSON is still the default (also available with the extension `.json`) (#43, #94). Thanks to [wujianyu-type](https://github.com/wujianyu-type) for the contribution!
 - Documentation: links to the Parquet files of Open Data Zurich to download the whole time series (#43)
 
 ### Changed
-- If the data can not be queried, the measurement endpoints respond with HTTP status 500 instead of 200 (the body with `ok: false` is the same as before)
+- **If the data can not be queried, the measurement endpoints respond with HTTP status 500 instead of 200** (the body with `ok: false` is the same as before)
 - The parquet files of the weather stations are used as they are downloaded from Open Data Zurich, they are no longer rewritten: Open Data Zurich now publishes them with typed columns, sorted and split into row groups. After each download the schema is checked, a file with an unexpected schema is rejected and the previous file is kept
 - `wind_force_avg_10min` is taken from the source file, it is no longer calculated by the API: Open Data Zurich now publishes the wind force on the Beaufort scale (#45)
 
@@ -177,7 +179,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `Fixed` for any bug fixes.
 - `Security` to invite users to upgrade in case of vulnerabilities.
 
-[Unreleased]: https://github.com/metaodi/tecdottir/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/metaodi/tecdottir/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/metaodi/tecdottir/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/metaodi/tecdottir/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/metaodi/tecdottir/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/metaodi/tecdottir/compare/v3.0.0...v3.1.0
