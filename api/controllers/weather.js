@@ -9,7 +9,7 @@ const { parseNumber } = measurementsHelper;
 exports.buildQuery = buildQuery;
 exports.toValues = toValues;
 exports.stationTable = stationTable;
-exports.weather = measurementsHelper.handler(buildQuery, toValues, false);
+exports.weather = measurementsHelper.handler(buildQuery, toValues, false, 'weather');
 exports.allWeather = exports.weather; // GET /weather (all stations)
 
 var keyMapping = {

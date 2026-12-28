@@ -110,37 +110,75 @@ async function run(params, buildFn, toValues, legacySort) {
     }
 }
 
-// One row per parameter keeps the same columns for weather and air quality.
-function toCsv(rows) {
-    const lines = ['station,type,timestamp,timestamp_cet,parameter,value,unit,status'];
-    for (const row of rows) {
-        const { timestamp_cet, ...parameters } = row.values;
-        for (const [name, reading] of Object.entries(parameters)) {
-            lines.push([
-                row.station, row.type, row.timestamp.toISOString(), timestamp_cet.value,
-                name, reading.value, reading.unit, reading.status
-            ].map(csvField).join(','));
-        }
+// Columns of the CSV format for the given type (`weather`, `airquality` or `all`).
+// They only depend on the type, so every page has the same header.
+// The status of the weather values is always `ok`, it is not part of the CSV.
+function csvColumns(type) {
+    var columns = [
+        { name: 'station', get: (row) => row.station },
+        { name: 'type', get: (row) => row.type },
+        { name: 'timestamp', get: (row) => row.timestamp ? row.timestamp.toISOString() : null },
+        { name: 'timestamp_cet', get: (row) => _.get(row.values, ['timestamp_cet', 'value']) }
+    ];
+    if (type !== 'airquality') {
+        Object.keys(data.VALUE_COLUMNS).forEach(function(name) {
+            columns.push({ name: name, get: (row) => _.get(row.values, [name, 'value']) });
+        });
     }
-    return lines.join('\r\n') + '\r\n';
+    if (type !== 'weather') {
+        Object.keys(data.POLLUTANTS).forEach(function(name) {
+            columns.push({ name: name, get: (row) => _.get(row.values, [name, 'value']) });
+            columns.push({ name: `${name}_status`, get: (row) => _.get(row.values, [name, 'status']) });
+        });
+    }
+    return columns;
+}
+
+// one row per measurement, one column per value
+function toCsv(rows, type) {
+    const columns = csvColumns(type);
+    const lines = [columns.map((c) => c.name)].concat(
+        rows.map((row) => columns.map((c) => csvField(c.get(row))))
+    );
+    return lines.map((fields) => fields.join(',') + '\r\n').join('');
 }
 
 function csvField(value) {
-    if (value == null) return '';
+    if (_.isNil(value)) return '';
     const text = String(value);
     return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 }
 
-// express handler for `run`
-function handler(buildFn, toValues, legacySort) {
+// The extension of the path (e.g. `/weather.csv`) takes precedence over the
+// `Accept` header, JSON is the default.
+function responseFormat(req, res) {
+    if (req.swagger.format) {
+        return req.swagger.format;
+    }
+    res.vary('Accept');
+    return req.accepts(['json', 'csv']) || 'json';
+}
+
+// express handler for `run`, `type` determines the columns of the CSV format
+function handler(buildFn, toValues, legacySort, type) {
     return function(req, res) {
-        run(req.swagger.params, buildFn, toValues, legacySort)
+        const format = responseFormat(req, res);
+        return run(req.swagger.params, buildFn, toValues, legacySort)
             .then(result => {
-                res.vary('Accept');
-                if (result.ok && req.accepts(['json', 'csv']) === 'csv') {
-                    return res.type('text/csv').send(toCsv(result.result));
+                if (!result.ok) {
+                    // errors are always JSON
+                    return res.status(500).json(result);
                 }
-                res.json(result);
+                if (format !== 'csv') {
+                    return res.json(result);
+                }
+                const csv = toCsv(result.result, type);
+                res.type('text/csv').send(csv);
+            })
+            .catch(err => {
+                // an unhandled rejection would terminate the process
+                console.error(err.stack);
+                res.status(500).json({ ok: false, message: 'Internal server error' });
             });
     };
 }

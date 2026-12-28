@@ -4,7 +4,7 @@ const measurementsHelper = require('../helpers/measurements');
 
 exports.buildQuery = buildQuery;
 exports.toValues = toValues;
-exports.airquality = measurementsHelper.handler(buildQuery, toValues, false);
+exports.airquality = measurementsHelper.handler(buildQuery, toValues, false, 'airquality');
 exports.allAirquality = exports.airquality; // GET /airquality (all stations)
 
 // units of the pollutants (as in the upstream column `Einheit`)

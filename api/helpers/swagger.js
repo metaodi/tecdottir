@@ -10,6 +10,9 @@
 //     parameters can be local references, e.g. `$ref: "#/components/parameters/limit"`,
 //   * sets `req.swagger.params.<name>.value` (with type coercion and default
 //     value) and `req.swagger.params.<name>.raw` (the value of the request),
+//   * sets `req.swagger.format` to the extension of the path, if there is one: a
+//     path with `x-formats: [json, csv]` is available as `<path>.json` and
+//     `<path>.csv` as well,
 //   * calls the function `operationId` of the module
 //     `api/controllers/<x-swagger-router-controller>`.
 //
@@ -326,30 +329,35 @@ function router(definition) {
             controllers[method] = require(path.join(CONTROLLERS_DIR, name));
         });
 
-        r.all(expressPath(swaggerPath), function (req, res, next) {
-            var operation = pathItem[req.method.toLowerCase()];
-            if (!operation && req.method !== 'OPTIONS') {
-                var err = new Error(`Path [${swaggerPath}] defined in Swagger, but ${req.method} operation is not.`);
-                err.statusCode = err.status = 405;
-                res.setHeader('Allow', operations.map((m) => m.toUpperCase()).sort().join(', '));
-                return next(err);
-            }
-            next();
-        }, cors(), function (req, res, next) {
-            var method = req.method.toLowerCase();
-            var operation = pathItem[method];
-            var schemaPath = ['paths', swaggerPath, method, 'parameters'];
-            var result = parseParameters(req, parameters[method], schemaPath);
-            if (result.errors.length > 0) {
-                return sendValidationErrors(res, result.errors);
-            }
-            req.swagger = {
-                params: result.params,
-                operation: operation,
-                parameters: parameters[method],
-                schemaPath: schemaPath
-            };
-            controllers[method][operation.operationId](req, res, next);
+        // the paths with an extension must be registered first, otherwise
+        // `mythenquai.csv` would be the value of the parameter `station`
+        (pathItem['x-formats'] || []).concat([null]).forEach(function (format) {
+            r.all(expressPath(swaggerPath) + (format ? `.${format}` : ''), function (req, res, next) {
+                var operation = pathItem[req.method.toLowerCase()];
+                if (!operation && req.method !== 'OPTIONS') {
+                    var err = new Error(`Path [${swaggerPath}] defined in Swagger, but ${req.method} operation is not.`);
+                    err.statusCode = err.status = 405;
+                    res.setHeader('Allow', operations.map((m) => m.toUpperCase()).sort().join(', '));
+                    return next(err);
+                }
+                next();
+            }, cors(), function (req, res, next) {
+                var method = req.method.toLowerCase();
+                var operation = pathItem[method];
+                var schemaPath = ['paths', swaggerPath, method, 'parameters'];
+                var result = parseParameters(req, parameters[method], schemaPath);
+                if (result.errors.length > 0) {
+                    return sendValidationErrors(res, result.errors);
+                }
+                req.swagger = {
+                    params: result.params,
+                    operation: operation,
+                    parameters: parameters[method],
+                    schemaPath: schemaPath,
+                    format: format
+                };
+                controllers[method][operation.operationId](req, res, next);
+            });
         });
     });
 
